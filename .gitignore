@@ -1,5 +1,6 @@
 .env
-
-_pycache__/
+data/chroma_db/
+data/page_images/
+data/vision_cache.json
+__pycache__/
 *.pyc
-data/chromedb
