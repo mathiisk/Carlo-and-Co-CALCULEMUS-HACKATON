@@ -1,0 +1,31 @@
+{
+  "name": "carlo-and-co-backend",
+  "version": "0.1.0",
+  "description": "Carlo & Co Study Companion API with optional RAG integration",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "check": "node --check server.js && node --check src/state.js && node --check src/db/pool.js && node --check src/db/migrations.js && node --check src/storage/index.js && node --check src/storage/json-state-store.js && node --check src/storage/postgres-state-store.js && node --check scripts/migrate.js && node --check scripts/db-check.js && node --check scripts/import-json.js",
+    "db:check": "node scripts/db-check.js",
+    "db:migrate": "node scripts/migrate.js",
+    "db:import-json": "node scripts/import-json.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^17.4.2",
+    "express": "^4.19.2",
+    "express-rate-limit": "^8.5.2",
+    "helmet": "^8.2.0",
+    "mammoth": "^1.8.0",
+    "multer": "^2.1.1",
+    "officeparser": "^7.2.1",
+    "pdf-parse": "^1.1.1",
+    "pg": "^8.21.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

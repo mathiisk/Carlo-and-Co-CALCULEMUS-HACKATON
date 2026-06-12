@@ -1,0 +1,19 @@
+{
+  "name": "carlo-and-co",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Carlo & Co study companion",
+  "scripts": {
+    "setup": "npm ci --prefix backend",
+    "start": "npm start --prefix backend",
+    "dev": "npm run dev --prefix backend",
+    "check": "npm run check --prefix backend",
+    "test": "npm test --prefix backend",
+    "db:check": "npm run db:check --prefix backend",
+    "db:migrate": "npm run db:migrate --prefix backend",
+    "db:import-json": "npm run db:import-json --prefix backend"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

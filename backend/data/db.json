@@ -1,0 +1,299 @@
+{
+  "files": [
+    {
+      "id": "d4866c75-ccfe-45aa-8afb-a6069dad567d",
+      "originalName": "sample_course_notes.txt",
+      "storedName": "1781270570148-dc7ce102-6d8b-4e45-ac2c-70381c18ef5f.txt",
+      "size": 609,
+      "mimeType": "text/plain",
+      "uploadedAt": "2026-06-12T13:22:50.151Z",
+      "status": "processed",
+      "error": null,
+      "text": "Database Systems - Sample Course Notes\n\nA transaction groups related database operations into one logical unit of work.\nAtomicity means that all operations in a transaction succeed together or are\nrolled back together. Isolation controls how concurrent transactions observe\neach other's intermediate changes.\n\nThe assignment deadline is 30 June 2026.\nSubmit a database schema, explain the selected constraints, and describe how\ntransactions protect the application from partial updates.\n\nThe final exam covers transactions, normalization, indexing, query planning,\nbackup strategies, and recovery procedures.\n",
+      "summary": "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work. Atomicity means that all operations in a transaction succeed together or are rolled back together."
+    },
+    {
+      "id": "6df93d72-a47c-4365-a26d-6fdda1843b10",
+      "originalName": "Assignment_1_text_categorization.pdf",
+      "storedName": "1781271242569-3325e19a-3bea-4518-918b-362e2abfaea1.pdf",
+      "size": 124655,
+      "mimeType": "application/pdf",
+      "uploadedAt": "2026-06-12T13:34:02.704Z",
+      "status": "processed",
+      "error": null,
+      "text": "\n\n \nSuzan Verberne 12.09.2025 1 \nAssignment\t1:\ttext\tcategorization\t\nText\tmining\tcourse\t\nThis is a hand-in assignment for groups of two students. Send in via Brightspace before or on \nTuesday October 7:  \n• Submit your report as PDF and your python code as separate file. Don’t upload a zip file \ncontaining the PDF to enable reading the PDF directly in Brightspace. \n• Your report should not be longer than 3 pages (being concise is an important lesson!) \n• Do not copy text from external sources. Reuse of code is no problem (and intended because \nwe build on existing packages and tutorials). \n\tGoals\tof\tthis\tassignment\t\n• You can perform a text categorization task with benchmark data in scikit-learn. \n• You understand the effect of using different types of feature weights. \n• You can evaluate text classifiers with the suitable evaluation metrics. \nPreliminaries\t\n• You have completed the sections 7.2.3. Text feature extraction and Classification of text \ndocuments using sparse features of the scikit-learn user guide (exercise week 4) \n• You have all the required Python packages installed \nTasks\t\n1. The tutorial classifies between only four categories of the 20newsgroups data set. Change \nyour script so that it addresses all 20 categories. \n2. Compare three classifiers in sklearn on this multi-class classification task, including at least \nNaïve Bayes. \n3. Compare three types of features for your classifiers: counts, tf, and tf-idf. Keep the best \ncombination of a classifier and a feature type for the next task. \n4. Look up the documentation of the TfidfVectorizer function (which has the same \nparameters as the CountVectorizer function discussed in lecture 4) and experiment with \ndifferent values for the following parameters. For each of these parameters compare \ndifferent values and store the results.  \na. Lowercasing (true or false) \nb. stop_words (with or without) \nc. analyzer (in combination with ngram_range), try out a few values \nd. max_features, try out a few values  \n5. Write one script or notebook for running these experiments and printing the results. \n\n \nSuzan Verberne 12.09.2025 2 \nReport\twriting\t\nWrite a short report (3 pages is the hard maximum) with the following structure: \n1. Introduction: briefly introduce the task  \n2. Methods: describe which comparisons you made (classifiers, features) \n3. Results: show the results tables (Precision, Recall, and F1) for the classifiers and features \n4. Discussion: write a brief discussion on which classifier performs the best, with which features \n5. Reflection (this part can be on the 4\nth\n page):  \no Briefly describe the work division between the two team members. \no Did you use AI assistants in research or writing? If yes, please specify briefly how: (a) \nwhich assistant did you use, (b) for which tasks (understanding, programming, \ndebugging, writing, editing), (c) and your reflection on the use: was it helpful, did it \nwork, did you notice any errors in the output? (maximum 1 paragraph) \n \nNote 1: You can choose any template/style for the report but please work in Overleaf with your \nuniversity account. \nNote 2: Please be referred to the slides of lecture 1 for the rules regarding use of AI assistants. For \nthis first assignment, we want you to think critically about this, and therefore we will not report AI \nuse to the Board of Examiners.  \n \nGrading\trubrics\t\nMaximum 2 points for each of the following criteria: \n• General: length correct (maximum 3 pages) and proper writing + formatting  \n• Experiments on 20 newsgroups \n• Results table for 3 classifiers x 3 feature weights (counts, tf, and tf-idf) \n• Results for a number of different settings for a. lowercase; b. stop_words; c. analyzer (in \ncombination with ngram_range); d. max_features \n• Brief discussion on which classifier performs the best, with which features \n \n \n \n ",
+      "summary": "Suzan Verberne 12.09.2025 1 Assignment 1: text categorization Text mining course This is a hand-in assignment for groups of two students. Send in via Brightspace before or on Tuesday October 7: • Submit your report as PDF and your python code as separate file."
+    }
+  ],
+  "flashcards": [
+    {
+      "id": "62cd1b5b-2d83-4d04-985d-60e3e234dd7c",
+      "front": "Explain “database” in this course context.",
+      "back": "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+      "topic": "database",
+      "source": "sample_course_notes.txt",
+      "type": "Concept"
+    },
+    {
+      "id": "4d85d7de-d532-483c-9780-d383955139ef",
+      "front": "Explain “transactions” in this course context.",
+      "back": "Isolation controls how concurrent transactions observe each other's intermediate changes.",
+      "topic": "transactions",
+      "source": "sample_course_notes.txt",
+      "type": "Concept"
+    },
+    {
+      "id": "56e20168-c12b-415e-9360-a0040abc3b5c",
+      "front": "Explain “transaction” in this course context.",
+      "back": "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+      "topic": "transaction",
+      "source": "sample_course_notes.txt",
+      "type": "Concept"
+    },
+    {
+      "id": "96c45951-19bf-4f50-bf74-9115cc4db4ee",
+      "front": "Explain “operations” in this course context.",
+      "back": "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+      "topic": "operations",
+      "source": "sample_course_notes.txt",
+      "type": "Concept"
+    },
+    {
+      "id": "367f4fa4-a0ce-4668-8809-feaf4880da61",
+      "front": "Explain “features” in this course context.",
+      "back": "Text feature extraction and Classification of text documents using sparse features of the scikit-learn user guide (exercise week 4) • You have all the required Python packages installed Tasks 1.",
+      "topic": "features",
+      "source": "Assignment_1_text_categorization.pdf",
+      "type": "Concept"
+    },
+    {
+      "id": "099143fb-c334-4d6e-9aa0-5be108738914",
+      "front": "Explain “text” in this course context.",
+      "back": "Suzan Verberne 12.09.2025 1 Assignment 1: text categorization Text mining course This is a hand-in assignment for groups of two students.",
+      "topic": "text",
+      "source": "Assignment_1_text_categorization.pdf",
+      "type": "Concept"
+    },
+    {
+      "id": "de56f87a-86c2-406e-9e46-05d7d1cfda42",
+      "front": "Explain “report” in this course context.",
+      "back": "Send in via Brightspace before or on Tuesday October 7: • Submit your report as PDF and your python code as separate file.",
+      "topic": "report",
+      "source": "Assignment_1_text_categorization.pdf",
+      "type": "Concept"
+    },
+    {
+      "id": "7acb4e4d-f72f-43a4-85c3-64f28dcdaab8",
+      "front": "Explain “classifiers” in this course context.",
+      "back": "• You can evaluate text classifiers with the suitable evaluation metrics.",
+      "topic": "classifiers",
+      "source": "Assignment_1_text_categorization.pdf",
+      "type": "Concept"
+    },
+    {
+      "id": "fd760850-b93a-4678-ba81-ae668d4edc0c",
+      "front": "What should you remember from this sentence?",
+      "back": "Look up the documentation of the TfidfVectorizer function (which has the same parameters as the CountVectorizer function discussed in lecture 4) and experiment with different values for the following parameters.",
+      "topic": "important detail",
+      "source": "Assignment_1_text_categorization.pdf",
+      "type": "Detail"
+    },
+    {
+      "id": "5196e848-6a7c-4fab-ae4f-d3ebbec547c8",
+      "front": "What should you remember from this sentence?",
+      "back": "Results: show the results tables (Precision, Recall, and F1) for the classifiers and features 4.",
+      "topic": "important detail",
+      "source": "Assignment_1_text_categorization.pdf",
+      "type": "Detail"
+    }
+  ],
+  "quiz": [
+    {
+      "id": "402a1410-9f56-4d1f-9c84-ab3ca9dbbf89",
+      "question": "Explain “database” in this course context.",
+      "options": [
+        "Results: show the results tables (Precision, Recall, and F1) for the classifiers and features 4.",
+        "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+        "Send in via Brightspace before or on Tuesday October 7: • Submit your report as PDF and your python code as separate file.",
+        "• You can evaluate text classifiers with the suitable evaluation metrics."
+      ],
+      "correctIndex": 1,
+      "topic": "database",
+      "source": "sample_course_notes.txt",
+      "explanation": "This answer is grounded in sample_course_notes.txt.",
+      "order": 1
+    },
+    {
+      "id": "7a36aaa1-1b8f-4798-ac88-9136ff2b6235",
+      "question": "Explain “transactions” in this course context.",
+      "options": [
+        "Isolation controls how concurrent transactions observe each other's intermediate changes.",
+        "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+        "Text feature extraction and Classification of text documents using sparse features of the scikit-learn user guide (exercise week 4) • You have all the required Python packages inst",
+        "• You can evaluate text classifiers with the suitable evaluation metrics."
+      ],
+      "correctIndex": 0,
+      "topic": "transactions",
+      "source": "sample_course_notes.txt",
+      "explanation": "This answer is grounded in sample_course_notes.txt.",
+      "order": 2
+    },
+    {
+      "id": "d912fdb9-aaad-4326-8f75-bc44c0fbbeea",
+      "question": "Explain “transaction” in this course context.",
+      "options": [
+        "Isolation controls how concurrent transactions observe each other's intermediate changes.",
+        "Text feature extraction and Classification of text documents using sparse features of the scikit-learn user guide (exercise week 4) • You have all the required Python packages inst",
+        "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+        "Results: show the results tables (Precision, Recall, and F1) for the classifiers and features 4."
+      ],
+      "correctIndex": 2,
+      "topic": "transaction",
+      "source": "sample_course_notes.txt",
+      "explanation": "This answer is grounded in sample_course_notes.txt.",
+      "order": 3
+    },
+    {
+      "id": "fac1600d-2035-4657-a2b6-e76156180617",
+      "question": "Explain “operations” in this course context.",
+      "options": [
+        "Look up the documentation of the TfidfVectorizer function (which has the same parameters as the CountVectorizer function discussed in lecture 4) and experiment with different value",
+        "Isolation controls how concurrent transactions observe each other's intermediate changes.",
+        "• You can evaluate text classifiers with the suitable evaluation metrics.",
+        "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work."
+      ],
+      "correctIndex": 3,
+      "topic": "operations",
+      "source": "sample_course_notes.txt",
+      "explanation": "This answer is grounded in sample_course_notes.txt.",
+      "order": 4
+    },
+    {
+      "id": "4ca31bfb-fde7-4531-b658-3d559d5d9410",
+      "question": "Explain “features” in this course context.",
+      "options": [
+        "Text feature extraction and Classification of text documents using sparse features of the scikit-learn user guide (exercise week 4) • You have all the required Python packages inst",
+        "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+        "Isolation controls how concurrent transactions observe each other's intermediate changes.",
+        "Suzan Verberne 12.09.2025 1 Assignment 1: text categorization Text mining course This is a hand-in assignment for groups of two students."
+      ],
+      "correctIndex": 0,
+      "topic": "features",
+      "source": "Assignment_1_text_categorization.pdf",
+      "explanation": "This answer is grounded in Assignment_1_text_categorization.pdf.",
+      "order": 5
+    },
+    {
+      "id": "42591f29-2277-4d9b-8a8e-4c54bd374296",
+      "question": "Explain “text” in this course context.",
+      "options": [
+        "Suzan Verberne 12.09.2025 1 Assignment 1: text categorization Text mining course This is a hand-in assignment for groups of two students.",
+        "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+        "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+        "• You can evaluate text classifiers with the suitable evaluation metrics."
+      ],
+      "correctIndex": 0,
+      "topic": "text",
+      "source": "Assignment_1_text_categorization.pdf",
+      "explanation": "This answer is grounded in Assignment_1_text_categorization.pdf.",
+      "order": 6
+    },
+    {
+      "id": "df04a4eb-b433-4e71-b5e9-1b4dea42f453",
+      "question": "Explain “report” in this course context.",
+      "options": [
+        "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+        "Isolation controls how concurrent transactions observe each other's intermediate changes.",
+        "Send in via Brightspace before or on Tuesday October 7: • Submit your report as PDF and your python code as separate file.",
+        "Look up the documentation of the TfidfVectorizer function (which has the same parameters as the CountVectorizer function discussed in lecture 4) and experiment with different value"
+      ],
+      "correctIndex": 2,
+      "topic": "report",
+      "source": "Assignment_1_text_categorization.pdf",
+      "explanation": "This answer is grounded in Assignment_1_text_categorization.pdf.",
+      "order": 7
+    },
+    {
+      "id": "0a20bfb5-122d-485b-bbcc-31936bee6cce",
+      "question": "Explain “classifiers” in this course context.",
+      "options": [
+        "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+        "• You can evaluate text classifiers with the suitable evaluation metrics.",
+        "Database Systems - Sample Course Notes A transaction groups related database operations into one logical unit of work.",
+        "Isolation controls how concurrent transactions observe each other's intermediate changes."
+      ],
+      "correctIndex": 1,
+      "topic": "classifiers",
+      "source": "Assignment_1_text_categorization.pdf",
+      "explanation": "This answer is grounded in Assignment_1_text_categorization.pdf.",
+      "order": 8
+    }
+  ],
+  "deadlines": [
+    {
+      "id": "7dd33dae-b763-46ac-b049-51fed46a84a1",
+      "title": "The assignment deadline is 30 June 2026.",
+      "date": "2026-06-30",
+      "source": "sample_course_notes.txt",
+      "status": "detected"
+    },
+    {
+      "id": "ccf3b7c9-1de4-43e5-9d5f-5478e5fe520f",
+      "title": "Submit a database schema, explain the selected constraints, and describe how",
+      "date": null,
+      "source": "sample_course_notes.txt",
+      "status": "detected"
+    },
+    {
+      "id": "65c6fec2-dbae-4c57-a70a-4bbf9a0a0d3d",
+      "title": "The final exam covers transactions, normalization, indexing, query planning,",
+      "date": null,
+      "source": "sample_course_notes.txt",
+      "status": "detected"
+    },
+    {
+      "id": "9bae3f1c-e105-4781-8b3a-0bc29f0db89e",
+      "title": "Assignment 1: text categorization",
+      "date": null,
+      "source": "Assignment_1_text_categorization.pdf",
+      "status": "detected"
+    },
+    {
+      "id": "5fea6fc6-0f65-45b2-8c2e-727f8a0f2852",
+      "title": "This is a hand-in assignment for groups of two students.",
+      "date": null,
+      "source": "Assignment_1_text_categorization.pdf",
+      "status": "detected"
+    },
+    {
+      "id": "c0b96ed6-25b5-45be-ad65-9189307c169b",
+      "title": "• Submit your report as PDF and your python code as separate file.",
+      "date": null,
+      "source": "Assignment_1_text_categorization.pdf",
+      "status": "detected"
+    },
+    {
+      "id": "422c5941-67e8-4b6b-bdef-9cb6df28ff3e",
+      "title": "Goals of this assignment",
+      "date": null,
+      "source": "Assignment_1_text_categorization.pdf",
+      "status": "detected"
+    },
+    {
+      "id": "81934504-deaf-47e7-9d9e-aa858e485e81",
+      "title": "this first assignment, we want you to think critically about this, and therefore we will not report AI",
+      "date": null,
+      "source": "Assignment_1_text_categorization.pdf",
+      "status": "detected"
+    }
+  ],
+  "progress": {
+    "xp": 0,
+    "streak": 0,
+    "level": 1,
+    "weakTopics": [],
+    "completedTasks": [],
+    "quizHistory": []
+  },
+  "chatHistory": []
+}

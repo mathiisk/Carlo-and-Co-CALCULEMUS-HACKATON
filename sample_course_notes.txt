@@ -1,0 +1,13 @@
+Database Systems - Sample Course Notes
+
+A transaction groups related database operations into one logical unit of work.
+Atomicity means that all operations in a transaction succeed together or are
+rolled back together. Isolation controls how concurrent transactions observe
+each other's intermediate changes.
+
+The assignment deadline is 30 June 2026.
+Submit a database schema, explain the selected constraints, and describe how
+transactions protect the application from partial updates.
+
+The final exam covers transactions, normalization, indexing, query planning,
+backup strategies, and recovery procedures.
