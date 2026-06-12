@@ -1,5 +1,15 @@
+# Environment
 .env
 
-_pycache__/
+# Python cache
+__pycache__/
 *.pyc
-data/chromedb
+
+# Vector DB (typo fixed + correct name)
+data/chroma_db/
+
+# Course files (likely large, may contain copyrighted material)
+course_files/
+
+# Uploaded files at runtime
+uploads/

@@ -2,6 +2,7 @@ import os
 from pypdf import PdfReader
 from pptx import Presentation
 import docx
+from bs4 import BeautifulSoup
 from sentence_transformers import SentenceTransformer
 import chromadb
 
@@ -36,6 +37,30 @@ def extract_docx(path):
     return [{"text": text, "source": os.path.basename(path)}] if text.strip() else []
 
 
+def extract_html(path):
+    with open(path, encoding="utf-8") as f:
+        soup = BeautifulSoup(f.read(), "html.parser")
+
+    for tag in soup(["script", "style", "nav", "footer"]):
+        tag.decompose()
+
+    chunks = []
+    current_heading = "Introduction"
+    for el in soup.find_all(["h1", "h2", "h3", "p", "li"]):
+        text = el.get_text(strip=True)
+        if not text:
+            continue
+        if el.name in ("h1", "h2", "h3"):
+            current_heading = text
+        else:
+            chunks.append({
+                "text": text,
+                "section": current_heading,
+                "source": os.path.basename(path),
+            })
+    return chunks
+
+
 def load_folder(folder_path):
     all_chunks = []
     for fname in os.listdir(folder_path):
@@ -49,6 +74,8 @@ def load_folder(folder_path):
             all_chunks.extend(extract_pptx(fpath))
         elif lower.endswith(".docx"):
             all_chunks.extend(extract_docx(fpath))
+        elif lower.endswith((".html", ".htm")):
+            all_chunks.extend(extract_html(fpath))
         elif lower.endswith((".txt", ".md")):
             with open(fpath, encoding="utf-8") as f:
                 text = f.read()
@@ -57,7 +84,7 @@ def load_folder(folder_path):
     return all_chunks
 
 
-def split_text(text, max_chars=1500, overlap=200):
+def split_text(text, max_chars=900, overlap=100):
     chunks = []
     start = 0
     while start < len(text):
@@ -77,7 +104,13 @@ def index_chunks(course_name, raw_chunks):
     docs, metadatas, ids = [], [], []
     counter = 0
     for chunk in raw_chunks:
-        for piece in split_text(chunk["text"]):
+        # for HTML, chunks are already small (per <p>/<li>) — don't re-split
+        if "section" in chunk:
+            pieces = [chunk["text"]]
+        else:
+            pieces = split_text(chunk["text"])
+
+        for piece in pieces:
             meta = {k: v for k, v in chunk.items() if k != "text"}
             docs.append(piece)
             metadatas.append(meta)

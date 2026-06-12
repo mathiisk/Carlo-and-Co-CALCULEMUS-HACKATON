@@ -12,9 +12,8 @@ collection = index_chunks("course1_test", chunks)
 print(f"Indexed {collection.count()} pieces")
 
 questions = [
-    "What is this course about?",
-    "What deadlines are mentioned?",
-    "What is the capital of France?",  # should say "I don't know"
+    "Which page in the book introduces Regular Expressions?",
+    "What is on the course website's schedule?",
 ]
 
 for q in questions:

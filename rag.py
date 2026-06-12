@@ -18,7 +18,7 @@ def answer_question(collection, question, k=4, model="llama-3.1-8b-instant", ver
 
     context = ""
     for text, meta in chunks:
-        loc = meta.get("page") or meta.get("slide") or "?"
+        loc = meta.get("page") or meta.get("slide") or meta.get("section") or "?"
         context += f"[Source: {meta['source']}, page/slide {loc}]\n{text}\n\n"
 
     prompt = f"""You are a study assistant. Answer the question using ONLY the context below.
