@@ -288,12 +288,95 @@
     }
   ],
   "progress": {
-    "xp": 0,
-    "streak": 0,
+    "xp": 15,
+    "streak": 1,
     "level": 1,
     "weakTopics": [],
     "completedTasks": [],
-    "quizHistory": []
+    "quizHistory": [],
+    "activityLog": [
+      {
+        "id": "cb3c3e29-0090-4a15-8012-182d23fc3f4d",
+        "type": "question_asked",
+        "xp": 5,
+        "detail": "hello",
+        "createdAt": "2026-06-12T13:39:51.790Z"
+      },
+      {
+        "id": "fc45a3af-972f-4b93-972a-946c25dea324",
+        "type": "question_asked",
+        "xp": 5,
+        "detail": "what is assignment 1?",
+        "createdAt": "2026-06-12T13:40:04.978Z"
+      },
+      {
+        "id": "884a504c-1412-44d8-ba23-3e053ce1bd22",
+        "type": "question_asked",
+        "xp": 5,
+        "detail": "What is text categorization?",
+        "createdAt": "2026-06-12T13:41:25.445Z"
+      }
+    ],
+    "reviewedCards": [],
+    "lastActivityDate": "2026-06-12"
   },
-  "chatHistory": []
+  "chatHistory": [
+    {
+      "id": "e3677c96-8584-48ab-98cb-f7064eaf3281",
+      "message": "hello",
+      "answer": "I could not find enough evidence in the uploaded files to answer this confidently. Try uploading the relevant lecture notes, assignment PDF, or syllabus first.",
+      "confidence": "low",
+      "sources": [],
+      "usedRag": false,
+      "createdAt": "2026-06-12T13:39:51.790Z"
+    },
+    {
+      "id": "ffb4c17a-a42d-4435-a952-0d746ab1a518",
+      "message": "what is assignment 1?",
+      "answer": "• Your report should not be longer than 3 pages (being concise is an important lesson!) • Do not copy text from external sources. Reuse of code is no problem (and intended because we build on existing packages and tutorials). Goals of this assignment • You can perform a text categorization task with benchmark data in scikit-learn.",
+      "confidence": "medium",
+      "sources": [
+        {
+          "source": "Assignment_1_text_categorization.pdf · chunk 2",
+          "snippet": "• Your report should not be longer than 3 pages (being concise is an important lesson!) • Do not copy text from external sources. Reuse of code is no problem (and intended because we build on existing packages and tutori"
+        },
+        {
+          "source": "Assignment_1_text_categorization.pdf · chunk 1",
+          "snippet": "Suzan Verberne 12.09.2025 1 Assignment 1: text categorization Text mining course This is a hand-in assignment for groups of two students. Send in via Brightspace before or on Tuesday October 7: • Submit your report as PD"
+        },
+        {
+          "source": "Assignment_1_text_categorization.pdf · chunk 10",
+          "snippet": "Note 2: Please be referred to the slides of lecture 1 for the rules regarding use of AI assistants. For this first assignment, we want you to think critically about this, and therefore we will not report AI use to the Bo"
+        }
+      ],
+      "usedRag": false,
+      "createdAt": "2026-06-12T13:40:04.977Z"
+    },
+    {
+      "id": "0ab9f212-8427-49f5-a9be-9164116bfb7e",
+      "message": "What is text categorization?",
+      "answer": "• Your report should not be longer than 3 pages (being concise is an important lesson!) • Do not copy text from external sources. Reuse of code is no problem (and intended because we build on existing packages and tutorials). Goals of this assignment • You can perform a text categorization task with benchmark data in scikit-learn.",
+      "confidence": "medium",
+      "sources": [
+        {
+          "source": "Assignment_1_text_categorization.pdf · chunk 2",
+          "snippet": "• Your report should not be longer than 3 pages (being concise is an important lesson!) • Do not copy text from external sources. Reuse of code is no problem (and intended because we build on existing packages and tutori"
+        },
+        {
+          "source": "Assignment_1_text_categorization.pdf · chunk 1",
+          "snippet": "Suzan Verberne 12.09.2025 1 Assignment 1: text categorization Text mining course This is a hand-in assignment for groups of two students. Send in via Brightspace before or on Tuesday October 7: • Submit your report as PD"
+        },
+        {
+          "source": "Assignment_1_text_categorization.pdf · chunk 3",
+          "snippet": "• You understand the effect of using different types of feature weights. • You can evaluate text classifiers with the suitable evaluation metrics. Preliminaries • You have completed the sections 7.2.3."
+        },
+        {
+          "source": "Assignment_1_text_categorization.pdf · chunk 4",
+          "snippet": "Text feature extraction and Classification of text documents using sparse features of the scikit-learn user guide (exercise week 4) • You have all the required Python packages installed Tasks 1. The tutorial classifies b"
+        }
+      ],
+      "usedRag": false,
+      "createdAt": "2026-06-12T13:41:25.445Z"
+    }
+  ]
 }
