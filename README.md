@@ -20,8 +20,7 @@ streamlit run minihack/app.py
 ```
 
 Then in the browser:
-1. Sidebar → **upload your PDFs** → **Process & Index** (or click **📚 Load
-   sample course** to try the bundled example instantly).
+1. Sidebar → **upload your PDFs** → **Process & Index**.
 2. Ask questions in the chat, e.g.
    - *"What concepts does lecture 2 cover?"*
    - *"What is on slide 1 of lecture 3?"*

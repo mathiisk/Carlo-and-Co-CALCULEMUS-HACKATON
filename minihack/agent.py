@@ -50,6 +50,10 @@ groq_client = Groq(api_key=api_key) if api_key else None
 def has_api_key():
     return bool(os.getenv("GROQ_API_KEY"))
 
+
+class _ToolCallFailed(Exception):
+    """Raised when the model repeatedly emits malformed tool-call syntax."""
+
 # Judges run on their own Groq key / free tier — keep a tool-capable model.
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
 # Default collection name (overridable). Matches what test_pipeline indexes.
@@ -353,13 +357,13 @@ class StudyAgent:
         self.history.append({"role": "user", "content": user_query})
 
         for _ in range(MAX_TOOL_ITERS):
-            response = groq_client.chat.completions.create(
-                model=self.model,
-                messages=self.history,
-                tools=TOOLS,
-                tool_choice="auto",
-                temperature=0.3,
-            )
+            try:
+                response = self._create_with_tools()
+            except _ToolCallFailed:
+                # The model emitted malformed tool-call syntax (a known, stochastic
+                # llama quirk). Stop using tools and answer from what we have.
+                return self._final_answer()
+
             msg = response.choices[0].message
 
             if not msg.tool_calls:
@@ -396,12 +400,38 @@ class StudyAgent:
                 })
 
         # Tool budget exhausted — make a final grounded attempt without tools.
+        return self._final_answer()
+
+    def _create_with_tools(self, retries=2):
+        """Call the model with tools; retry on malformed tool-call errors."""
+        last_exc = None
+        for _ in range(retries + 1):
+            try:
+                return groq_client.chat.completions.create(
+                    model=self.model,
+                    messages=self.history,
+                    tools=TOOLS,
+                    tool_choice="auto",
+                    temperature=0.3,
+                )
+            except Exception as e:
+                # Groq returns a 400 "tool_use_failed" when the model emits broken
+                # tool syntax. Retry a couple times; it usually succeeds.
+                if "tool_use_failed" in str(e):
+                    last_exc = e
+                    continue
+                raise
+        raise _ToolCallFailed(str(last_exc))
+
+    def _final_answer(self):
+        """Answer without tools, using whatever has been gathered so far."""
         final = groq_client.chat.completions.create(
             model=self.model,
             messages=self.history + [{
                 "role": "user",
                 "content": ("Now give your best, helpful answer. Cite course-specific "
-                            "facts from what you retrieved; explain concepts freely without hallucinating additional information."),
+                            "facts from what you retrieved; explain concepts freely "
+                            "without hallucinating additional information."),
             }],
             temperature=0.3,
         )

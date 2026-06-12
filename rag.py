@@ -79,7 +79,7 @@ def retrieve_with_context(collection, query, k=4, context_radius=1):
     return expanded_chunks
 
 
-def answer_question(collection, question, k=4, model="llama-3.1-8b-instant", verbose=True, use_context=False):
+def answer_question(collection, question, k=4, model="llama-3.3-70b-versatile", verbose=True, use_context=False):
     if use_context:
         chunks = retrieve_with_context(collection, question, k=k, context_radius=1)
     else:

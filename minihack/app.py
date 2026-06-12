@@ -1,10 +1,8 @@
-import os
 import streamlit as st
 
 from agent import (
     StudyAgent,
     index_uploads,
-    build_collection_from_folder,
     get_collection,
     has_api_key,
     DEFAULT_COURSE,
@@ -26,12 +24,6 @@ if not has_api_key():
         "containing:\n\n```\nGROQ_API_KEY=your_key_here\n```\n\nThen restart the app."
     )
     st.stop()
-
-# Path to the bundled sample course (for instant demoing).
-_SAMPLE_FOLDER = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "course_files", "course1",
-)
 
 # --- State Management ---
 if "agent" not in st.session_state:
@@ -64,15 +56,6 @@ with st.sidebar:
             st.session_state.indexed_files = [f.name for f in uploaded_files]
         st.success(f"Indexed {collection.count()} chunks from {len(uploaded_files)} file(s).")
 
-    # One-click sample course (handy for a quick demo without finding files).
-    if os.path.isdir(_SAMPLE_FOLDER):
-        if st.button("📚 Load sample course"):
-            with st.spinner("Indexing sample course..."):
-                collection = build_collection_from_folder(_SAMPLE_FOLDER, DEFAULT_COURSE)
-                _make_agent(collection)
-                st.session_state.indexed_files = sorted(os.listdir(_SAMPLE_FOLDER))
-            st.success(f"Indexed {collection.count()} chunks from the sample course.")
-
     # Fallback: reuse a previously indexed collection without re-uploading.
     existing = get_collection(DEFAULT_COURSE)
     if st.session_state.agent is None and existing is not None and existing.count() > 0:
@@ -103,6 +86,12 @@ if prompt := st.chat_input("Ask a question, request a summary, or look up a spec
 
         with st.chat_message("assistant"):
             with st.spinner("Searching course materials..."):
-                response = st.session_state.agent.chat(prompt)
+                try:
+                    response = st.session_state.agent.chat(prompt)
+                except Exception as e:
+                    response = (
+                        "⚠️ Something went wrong while answering "
+                        f"(`{type(e).__name__}`). Please try again or rephrase."
+                    )
             st.markdown(response)
         st.session_state.chat_history.append({"role": "assistant", "content": response})
