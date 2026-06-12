@@ -1,0 +1,96 @@
+import os
+from pypdf import PdfReader
+from pptx import Presentation
+import docx
+from sentence_transformers import SentenceTransformer
+import chromadb
+
+embedder = SentenceTransformer("all-MiniLM-L6-v2")
+client = chromadb.PersistentClient(path="data/chroma_db")
+
+
+def extract_pdf(path):
+    reader = PdfReader(path)
+    chunks = []
+    for i, page in enumerate(reader.pages):
+        text = page.extract_text() or ""
+        if text.strip():
+            chunks.append({"text": text, "page": i + 1, "source": os.path.basename(path)})
+    return chunks
+
+
+def extract_pptx(path):
+    prs = Presentation(path)
+    chunks = []
+    for i, slide in enumerate(prs.slides):
+        texts = [shape.text for shape in slide.shapes if shape.has_text_frame]
+        text = "\n".join(texts)
+        if text.strip():
+            chunks.append({"text": text, "slide": i + 1, "source": os.path.basename(path)})
+    return chunks
+
+
+def extract_docx(path):
+    doc = docx.Document(path)
+    text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+    return [{"text": text, "source": os.path.basename(path)}] if text.strip() else []
+
+
+def load_folder(folder_path):
+    all_chunks = []
+    for fname in os.listdir(folder_path):
+        fpath = os.path.join(folder_path, fname)
+        if not os.path.isfile(fpath):
+            continue
+        lower = fname.lower()
+        if lower.endswith(".pdf"):
+            all_chunks.extend(extract_pdf(fpath))
+        elif lower.endswith(".pptx"):
+            all_chunks.extend(extract_pptx(fpath))
+        elif lower.endswith(".docx"):
+            all_chunks.extend(extract_docx(fpath))
+        elif lower.endswith((".txt", ".md")):
+            with open(fpath, encoding="utf-8") as f:
+                text = f.read()
+            if text.strip():
+                all_chunks.append({"text": text, "source": fname})
+    return all_chunks
+
+
+def split_text(text, max_chars=1500, overlap=200):
+    chunks = []
+    start = 0
+    while start < len(text):
+        end = start + max_chars
+        chunks.append(text[start:end])
+        start = end - overlap
+    return chunks
+
+
+def index_chunks(course_name, raw_chunks):
+    try:
+        client.delete_collection(course_name)
+    except Exception:
+        pass
+    collection = client.get_or_create_collection(name=course_name)
+
+    docs, metadatas, ids = [], [], []
+    counter = 0
+    for chunk in raw_chunks:
+        for piece in split_text(chunk["text"]):
+            meta = {k: v for k, v in chunk.items() if k != "text"}
+            docs.append(piece)
+            metadatas.append(meta)
+            ids.append(f"{course_name}_{counter}")
+            counter += 1
+
+    if not docs:
+        return collection
+
+    embeddings = embedder.encode(docs).tolist()
+    collection.add(documents=docs, embeddings=embeddings, metadatas=metadatas, ids=ids)
+    return collection
+
+
+def get_collection(course_name):
+    return client.get_collection(name=course_name)
