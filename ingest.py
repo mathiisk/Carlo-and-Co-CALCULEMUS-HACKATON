@@ -7,7 +7,12 @@ from sentence_transformers import SentenceTransformer
 import chromadb
 
 embedder = SentenceTransformer("all-MiniLM-L6-v2")
-client = chromadb.PersistentClient(path="data/chroma_db")
+
+# Absolute path so the same DB is used no matter the working directory
+# (e.g. when Streamlit runs the app from inside minihack/).
+_REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
+_CHROMA_PATH = os.path.join(_REPO_ROOT, "data", "chroma_db")
+client = chromadb.PersistentClient(path=_CHROMA_PATH)
 
 
 def extract_pdf(path):

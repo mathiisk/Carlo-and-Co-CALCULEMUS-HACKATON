@@ -1,73 +1,77 @@
 import streamlit as st
-from document_parser import load_course_materials
-from agent import ask_study_agent # Assuming you have this implemented
+
+from agent import StudyAgent, index_uploads, get_collection, DEFAULT_COURSE
 
 # --- Page Configuration ---
 st.set_page_config(page_title="Calculemus Study Agent", page_icon="🎓", layout="wide")
 
 st.title("🎓 Calculemus: Personalized Study Agent")
-st.markdown("Welcome to the Friday Mini-Hack! Upload your course materials in the sidebar, then start hacking.")
+st.markdown(
+    "Upload your course PDFs in the sidebar and click **Process & Index**. "
+    "Then ask questions — answers are grounded in your materials with citations."
+)
 
 # --- State Management ---
-if "documents" not in st.session_state:
-    st.session_state.documents = {}
+if "agent" not in st.session_state:
+    st.session_state.agent = None
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = []
-if "selected_context" not in st.session_state:
-    st.session_state.selected_context = ""
+if "indexed_files" not in st.session_state:
+    st.session_state.indexed_files = []
 
-# --- Sidebar UI: Information Retrieval ---
+
+def _make_agent(collection):
+    st.session_state.agent = StudyAgent(collection=collection)
+    st.session_state.chat_history = []
+
+
+# --- Sidebar UI: Knowledge Base ---
 with st.sidebar:
     st.header("📂 Knowledge Base")
-    
-    # Provide a file uploader that accepts multiple files
+
     uploaded_files = st.file_uploader(
-        "Upload course files or drag a folder here", 
-        type=['pdf', 'md', 'txt', 'csv'], 
-        accept_multiple_files=True
+        "Upload course PDFs (you can select many)",
+        type=["pdf", "txt", "md", "docx", "pptx", "html"],
+        accept_multiple_files=True,
     )
-    
-    # Process button
-    if st.button("Process Uploaded Materials") and uploaded_files:
-        with st.spinner(f"Parsing {len(uploaded_files)} files..."):
-            # Pass the list of uploaded file objects to our updated parser
-            docs = load_course_materials(uploaded_files)
-            st.session_state.documents = docs
-        st.success(f"Successfully loaded {len(docs)} documents!")
-    
-    # Let the user pick which file to chat with
-    if st.session_state.documents:
-        selected_file = st.selectbox(
-            "Select a file to set as context:", 
-            options=["All Materials (Caution: Large!)"] + list(st.session_state.documents.keys())
-        )
-        
-        # [EXTENSION POINT]
-        # Currently, it just dumps the whole file text as context (limited to 8000 chars)... How can we optimize this?
-        if selected_file == "All Materials (Caution: Large!)":
-            st.session_state.selected_context = "\n".join(st.session_state.documents.values())[:8000] 
-        else:
-            st.session_state.selected_context = st.session_state.documents[selected_file][:8000]
-            
-        st.caption(f"Context size: {len(st.session_state.selected_context)} characters")
+
+    if st.button("Process & Index", type="primary") and uploaded_files:
+        with st.spinner(f"Indexing {len(uploaded_files)} file(s)..."):
+            collection = index_uploads(uploaded_files, course_name=DEFAULT_COURSE)
+            _make_agent(collection)
+            st.session_state.indexed_files = [f.name for f in uploaded_files]
+        st.success(f"Indexed {collection.count()} chunks from {len(uploaded_files)} file(s).")
+
+    # Fallback: reuse a previously indexed collection without re-uploading.
+    existing = get_collection(DEFAULT_COURSE)
+    if st.session_state.agent is None and existing is not None and existing.count() > 0:
+        if st.button(f"Use existing index ({existing.count()} chunks)"):
+            _make_agent(existing)
+            st.success("Loaded existing index.")
+
+    if st.session_state.indexed_files:
+        st.caption("Indexed: " + ", ".join(st.session_state.indexed_files))
+
+    if st.session_state.agent is not None:
+        if st.button("🗑️ Clear chat"):
+            st.session_state.agent.reset()
+            st.session_state.chat_history = []
 
 # --- Main UI: Chat Interface ---
-# Display previous chat messages
 for message in st.session_state.chat_history:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# Chat input box
-if prompt := st.chat_input("Ask a question, generate flashcards, or extract deadlines..."):
-    with st.chat_message("user"):
-        st.markdown(prompt)
-    
-    st.session_state.chat_history.append({"role": "user", "content": prompt})
-    
-    with st.chat_message("assistant"):
-        with st.spinner("Agent is thinking..."):
-            # Make sure ask_study_agent is defined elsewhere!
-            response = ask_study_agent(prompt, context=st.session_state.selected_context)
+if prompt := st.chat_input("Ask a question, request a summary, or look up a specific slide..."):
+    if st.session_state.agent is None:
+        st.warning("Upload and index course files first (sidebar → Process & Index).")
+    else:
+        with st.chat_message("user"):
+            st.markdown(prompt)
+        st.session_state.chat_history.append({"role": "user", "content": prompt})
+
+        with st.chat_message("assistant"):
+            with st.spinner("Searching course materials..."):
+                response = st.session_state.agent.chat(prompt)
             st.markdown(response)
-    
-    st.session_state.chat_history.append({"role": "assistant", "content": response})
+        st.session_state.chat_history.append({"role": "assistant", "content": response})
