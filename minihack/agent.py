@@ -27,17 +27,28 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from ingest import client as chroma_client, load_folder, index_chunks  # noqa: E402
+from ingest import (  # noqa: E402
+    client as chroma_client,
+    load_folder,
+    index_chunks,
+    describe_pdf_page,
+)
 from rag import retrieve_with_context  # noqa: E402
 
 # --- Config ------------------------------------------------------------------
+# Load .env from the repo root AND the current dir, so it works no matter where
+# the judge launches from.
 load_dotenv(os.path.join(_REPO_ROOT, ".env"))
+load_dotenv()
 
 api_key = os.getenv("GROQ_API_KEY")
-if not api_key:
-    raise ValueError("GROQ_API_KEY not found! Please create a .env file.")
+# Don't hard-crash at import if the key is missing — the app shows a friendly
+# message instead. The client is created lazily once a key is present.
+groq_client = Groq(api_key=api_key) if api_key else None
 
-groq_client = Groq(api_key=api_key)
+
+def has_api_key():
+    return bool(os.getenv("GROQ_API_KEY"))
 
 # Judges run on their own Groq key / free tier — keep a tool-capable model.
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
@@ -56,7 +67,10 @@ SYSTEM_PROMPT = (
     "list_documents to resolve vague references like 'lecture 2'.\n"
     "- If the first result is thin or only a title/heading, DON'T give up — search again "
     "with broader or different terms, fetch nearby pages, or list documents. Gather "
-    "enough material to give a substantive answer before you respond.\n\n"
+    "enough material to give a substantive answer before you respond.\n"
+    "- For questions about a diagram, figure, chart, graph or image (or when a retrieved "
+    "page says it contains visual content), use analyze_page_visual on that page to see "
+    "and describe what it shows.\n\n"
 
     "HOW TO ANSWER (two tiers):\n"
     "1. COURSE-SPECIFIC FACTS — what a lecture covers, definitions as taught, deadlines, "
@@ -105,25 +119,30 @@ def index_uploads(uploaded_files, course_name=DEFAULT_COURSE):
     """
     Index a list of Streamlit UploadedFile objects (in-memory) into Chroma.
 
-    Saves them to a temp folder so we can reuse the full ingest pipeline
-    (per-page/slide metadata, chunking, embeddings), then indexes them.
-    Returns the resulting collection.
+    Saves them to a PERSISTENT uploads folder (not a temp dir) so the full
+    ingest pipeline runs AND the original PDFs remain on disk afterwards — the
+    visual-analysis tool needs to re-render pages on demand. Returns the
+    resulting collection.
     """
-    import tempfile
+    import shutil
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        seen = set()
-        for f in uploaded_files:
-            # Folder drops give names like "course1/L01.pdf" -> flatten to basename.
-            name = os.path.basename(f.name)
-            # De-collide identical basenames from different subfolders.
-            if name in seen:
-                stem, ext = os.path.splitext(name)
-                name = f"{stem}_{len(seen)}{ext}"
-            seen.add(name)
-            with open(os.path.join(tmpdir, name), "wb") as out:
-                out.write(f.getbuffer())
-        return build_collection_from_folder(tmpdir, course_name)
+    dest = os.path.join(_REPO_ROOT, "data", "uploads", course_name)
+    if os.path.exists(dest):
+        shutil.rmtree(dest)  # fresh index -> drop stale files
+    os.makedirs(dest, exist_ok=True)
+
+    seen = set()
+    for f in uploaded_files:
+        # Folder drops give names like "course1/L01.pdf" -> flatten to basename.
+        name = os.path.basename(f.name)
+        # De-collide identical basenames from different subfolders.
+        if name in seen:
+            stem, ext = os.path.splitext(name)
+            name = f"{stem}_{len(seen)}{ext}"
+        seen.add(name)
+        with open(os.path.join(dest, name), "wb") as out:
+            out.write(f.getbuffer())
+    return build_collection_from_folder(dest, course_name)
 
 
 def _format_chunks(chunks):
@@ -195,6 +214,42 @@ def _resolve_source(collection, source):
     return cands[0] if cands else None
 
 
+def _tool_analyze_page_visual(collection, source, page):
+    """Render a specific PDF page and describe its diagram/figure via vision."""
+    source = _resolve_source(collection, source)
+    if source is None:
+        return "No document matched that name. Use list_documents to see available files."
+    try:
+        page_int = int(page)
+    except (TypeError, ValueError):
+        return "Please provide a numeric page."
+
+    # Find the stored PDF path for this source/page from the index metadata.
+    got = collection.get(where={"source": source})
+    pdf_path = None
+    for meta in got["metadatas"]:
+        if meta.get("page") == page_int and meta.get("path"):
+            pdf_path = meta["path"]
+            break
+    if pdf_path is None:
+        # Fall back to any chunk of this source (path is per-file).
+        for meta in got["metadatas"]:
+            if meta.get("path"):
+                pdf_path = meta["path"]
+                break
+    if not pdf_path or not os.path.exists(pdf_path):
+        return (f"The original file for {source} is no longer available to render. "
+                f"(It may have been a temporary upload.)")
+
+    try:
+        desc = describe_pdf_page(pdf_path, page_int)
+    except Exception as e:
+        return f"Could not analyze the page image: {e}"
+    if not desc:
+        return f"No visual content could be extracted from {source} page {page_int}."
+    return f"[Visual analysis of {source}, page {page_int}]\n{desc}"
+
+
 TOOLS = [
     {
         "type": "function",
@@ -240,6 +295,26 @@ TOOLS = [
             "parameters": {"type": "object", "properties": {}},
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "analyze_page_visual",
+            "description": (
+                "Visually analyze a specific PDF page that contains a diagram, figure, "
+                "chart, graph or table. Renders the page as an image and describes what "
+                "it shows. Use this when the student asks about a diagram/figure/image, "
+                "or when a retrieved page notes it contains visual content."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string", "description": "Document name or fragment, e.g. 'lecture 6'."},
+                    "page": {"type": "string", "description": "Page number to analyze, e.g. '7'."},
+                },
+                "required": ["source", "page"],
+            },
+        },
+    },
 ]
 
 
@@ -250,6 +325,8 @@ def _dispatch_tool(collection, name, args):
         return _tool_get_specific_page(collection, args["source"], args["page"])
     if name == "list_documents":
         return _tool_list_documents(collection)
+    if name == "analyze_page_visual":
+        return _tool_analyze_page_visual(collection, args["source"], args["page"])
     return f"Unknown tool: {name}"
 
 
@@ -266,6 +343,9 @@ class StudyAgent:
         self.history = [{"role": "system", "content": SYSTEM_PROMPT}]
 
     def chat(self, user_query, verbose=False):
+        if groq_client is None:
+            return ("No GROQ_API_KEY found. Add it to a .env file (GROQ_API_KEY=...) "
+                    "and restart.")
         if self.collection is None:
             return ("No course materials are indexed yet. Upload and process files "
                     "first (or run the ingest step).")
@@ -321,7 +401,7 @@ class StudyAgent:
             messages=self.history + [{
                 "role": "user",
                 "content": ("Now give your best, helpful answer. Cite course-specific "
-                            "facts from what you retrieved; explain concepts freely."),
+                            "facts from what you retrieved; explain concepts freely without hallucinating additional information."),
             }],
             temperature=0.3,
         )

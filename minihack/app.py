@@ -1,6 +1,14 @@
+import os
 import streamlit as st
 
-from agent import StudyAgent, index_uploads, get_collection, DEFAULT_COURSE
+from agent import (
+    StudyAgent,
+    index_uploads,
+    build_collection_from_folder,
+    get_collection,
+    has_api_key,
+    DEFAULT_COURSE,
+)
 
 # --- Page Configuration ---
 st.set_page_config(page_title="Calculemus Study Agent", page_icon="🎓", layout="wide")
@@ -9,6 +17,20 @@ st.title("🎓 Calculemus: Personalized Study Agent")
 st.markdown(
     "Upload your course PDFs in the sidebar and click **Process & Index**. "
     "Then ask questions — answers are grounded in your materials with citations."
+)
+
+# --- API key check (fail friendly, not with a traceback) ---
+if not has_api_key():
+    st.error(
+        "**GROQ_API_KEY not found.** Create a file named `.env` in the project root "
+        "containing:\n\n```\nGROQ_API_KEY=your_key_here\n```\n\nThen restart the app."
+    )
+    st.stop()
+
+# Path to the bundled sample course (for instant demoing).
+_SAMPLE_FOLDER = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "course_files", "course1",
 )
 
 # --- State Management ---
@@ -41,6 +63,15 @@ with st.sidebar:
             _make_agent(collection)
             st.session_state.indexed_files = [f.name for f in uploaded_files]
         st.success(f"Indexed {collection.count()} chunks from {len(uploaded_files)} file(s).")
+
+    # One-click sample course (handy for a quick demo without finding files).
+    if os.path.isdir(_SAMPLE_FOLDER):
+        if st.button("📚 Load sample course"):
+            with st.spinner("Indexing sample course..."):
+                collection = build_collection_from_folder(_SAMPLE_FOLDER, DEFAULT_COURSE)
+                _make_agent(collection)
+                st.session_state.indexed_files = sorted(os.listdir(_SAMPLE_FOLDER))
+            st.success(f"Indexed {collection.count()} chunks from the sample course.")
 
     # Fallback: reuse a previously indexed collection without re-uploading.
     existing = get_collection(DEFAULT_COURSE)

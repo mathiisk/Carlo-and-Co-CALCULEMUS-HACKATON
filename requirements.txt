@@ -1,7 +1,25 @@
+# Python deps for the Calculemus Study Agent.
+#   pip install -r requirements.txt
+#
+# pdf2image also needs the system package `poppler` (diagram/figure analysis):
+#   - Ubuntu/Debian:  sudo apt-get install poppler-utils
+#   - macOS (brew):   brew install poppler
+#   - Windows:        conda install -c conda-forge poppler
+
+streamlit
+groq
+python-dotenv
+
+# Document parsing
 pypdf
 python-pptx
 python-docx
+beautifulsoup4
+
+# Vision (render PDF pages to images)
+pdf2image
+pillow
+
+# RAG: embeddings + vector store
 sentence-transformers
 chromadb
-dotenv
-groq

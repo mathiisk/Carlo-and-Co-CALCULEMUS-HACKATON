@@ -12,4 +12,8 @@ data/chroma_db/
 course_files/
 
 # Uploaded files at runtime
-uploads/
+uploads/data/uploads/
+data/vision_cache.json
+data/page_images/
+data/chroma_db/
+data/chroma_db/

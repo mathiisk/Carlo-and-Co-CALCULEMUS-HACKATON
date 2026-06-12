@@ -1,5 +1,27 @@
-streamlit==1.32.0
-groq==0.4.2
-python-dotenv==1.0.1
-pypdf==4.1.0
-httpx==0.27.2
+# Python deps for the Calculemus Study Agent.
+#   pip install -r requirements.txt
+#
+# NOTE: pdf2image also needs the system package `poppler` (for diagram/figure
+# analysis). Install it once:
+#   - Ubuntu/Debian:  sudo apt-get install poppler-utils
+#   - macOS (brew):   brew install poppler
+#   - Windows:        conda install -c conda-forge poppler
+# Everything else works without it; only visual page analysis needs poppler.
+
+streamlit
+groq
+python-dotenv
+
+# Document parsing
+pypdf
+python-pptx
+python-docx
+beautifulsoup4
+
+# Vision (render PDF pages to images)
+pdf2image
+pillow
+
+# RAG: embeddings + vector store
+sentence-transformers
+chromadb
