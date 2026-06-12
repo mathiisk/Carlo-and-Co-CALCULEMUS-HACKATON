@@ -61,8 +61,18 @@ def extract_pptx(path: str | Path) -> List[Dict[str, Any]]:
 
 def extract_docx(path: str | Path) -> List[Dict[str, Any]]:
     document = docx.Document(str(path))
-    text = "\n".join(p.text for p in document.paragraphs if p.text.strip())
-    return [{"text": text, "source": Path(path).name}] if text.strip() else []
+    paragraphs = [p.text for p in document.paragraphs if p.text.strip()]
+    chunks = []
+    paragraphs_per_chunk = 5
+    for index in range(0, len(paragraphs), paragraphs_per_chunk):
+        text = "\n".join(paragraphs[index:index + paragraphs_per_chunk])
+        if text.strip():
+            chunks.append({
+                "text": text,
+                "section": (index // paragraphs_per_chunk) + 1,
+                "source": Path(path).name,
+            })
+    return chunks
 
 
 def extract_html(path: str | Path) -> List[Dict[str, Any]]:

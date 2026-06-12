@@ -37,6 +37,22 @@ test('JSON state store normalizes and persists state atomically', async () => {
       state.progress.xp += 1;
     })));
     assert.equal((await store.read()).progress.xp, 50);
+
+    await store.write({
+      ...saved,
+      chats: [],
+      activeChatId: null,
+      chatHistory: [{
+        id: 'a5f7d652-d93d-44e7-a83d-26d02f0ad2e9',
+        message: 'Legacy question',
+        answer: 'Legacy answer',
+        createdAt: '2026-06-12T12:00:00.000Z',
+      }],
+    });
+    const migrated = await store.read();
+    assert.equal(migrated.chats.length, 1);
+    assert.equal(migrated.chats[0].title, 'Previous chat');
+    assert.equal(migrated.chatHistory[0].message, 'Legacy question');
   } finally {
     await fs.rm(dataDir, { recursive: true, force: true });
   }

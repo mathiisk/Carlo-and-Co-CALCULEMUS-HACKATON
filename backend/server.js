@@ -235,18 +235,18 @@ function buildChunks(files) {
   return chunks;
 }
 
-function deriveFlashcards(files) {
+function deriveDocumentFlashcards(files) {
   const cards = [];
   for (const file of files) {
     const sentences = splitSentences(file.text || '');
     const keywords = getKeywordCandidates(file.text || '');
 
-    for (const keyword of keywords.slice(0, 4)) {
+    for (const keyword of keywords.slice(0, 6)) {
       const sentence = sentences.find((s) => s.toLowerCase().includes(keyword));
       if (sentence) {
         cards.push({
           id: randomUUID(),
-          front: `Explain “${keyword}” in this course context.`,
+          front: `According to ${file.originalName}, what is stated about ${keyword}?`,
           back: sentence,
           topic: keyword,
           source: file.originalName,
@@ -255,41 +255,22 @@ function deriveFlashcards(files) {
       }
     }
 
-    const formulaLike = sentences.filter((s) => /\b(equation|formula|reward|probability|value|function|policy|loss|gradient|accuracy|precision|recall|f1)\b/i.test(s));
-    for (const sentence of formulaLike.slice(0, 3)) {
-      cards.push({
-        id: randomUUID(),
-        front: 'What should you remember from this sentence?',
-        back: sentence,
-        topic: 'important detail',
-        source: file.originalName,
-        type: 'Detail',
-      });
-    }
   }
 
   return dedupeBy(cards, (card) => `${card.front}-${card.back.slice(0, 80)}`).slice(0, 24);
 }
 
-function deriveQuiz(flashcards) {
-  if (!flashcards.length) return [];
+function deriveDocumentQuiz(flashcards) {
+  if (flashcards.length < 4) return [];
   const answers = [...new Set(flashcards.map((card) => card.back))];
-  const fallbackDistractors = [
-    'This statement is not supported by the uploaded material.',
-    'This describes a different concept from the uploaded material.',
-    'The uploaded material does not make this claim.',
-  ];
-  return flashcards.slice(0, Math.min(8, flashcards.length)).map((card, index) => {
+  return flashcards.slice(0, Math.min(8, flashcards.length)).flatMap((card, index) => {
     const distractors = answers
       .filter((answer) => answer !== card.back)
-      .sort(() => 0.5 - Math.random())
+      .sort((a, b) => a.localeCompare(b))
       .slice(0, 3);
-    for (const fallback of fallbackDistractors) {
-      if (distractors.length >= 3) break;
-      distractors.push(fallback);
-    }
+    if (distractors.length < 3) return [];
     const options = shuffle([card.back, ...distractors]).map((option) => option.slice(0, 180));
-    return {
+    return [{
       id: randomUUID(),
       question: card.front,
       options,
@@ -298,8 +279,80 @@ function deriveQuiz(flashcards) {
       source: card.source,
       explanation: `This answer is grounded in ${card.source}.`,
       order: index + 1,
-    };
+    }];
   });
+}
+
+function normalizeGeneratedStudyMaterials(result, files) {
+  const fileNames = new Set(files.map((file) => file.originalName));
+  const flashcards = (Array.isArray(result?.flashcards) ? result.flashcards : [])
+    .filter((card) => safeText(card.front) && safeText(card.back) && fileNames.has(card.source))
+    .map((card) => ({
+      id: randomUUID(),
+      front: safeText(card.front).slice(0, 300),
+      back: safeText(card.back).slice(0, 1200),
+      topic: safeText(card.topic || 'uploaded material').slice(0, 100),
+      source: card.source,
+      type: safeText(card.type || 'Concept').slice(0, 40),
+    }))
+    .slice(0, 40);
+
+  const quiz = (Array.isArray(result?.quiz) ? result.quiz : [])
+    .filter((question) => (
+      safeText(question.question)
+      && Array.isArray(question.options)
+      && question.options.length === 4
+      && Number.isInteger(question.correctIndex)
+      && question.correctIndex >= 0
+      && question.correctIndex < 4
+      && fileNames.has(question.source)
+    ))
+    .map((question, index) => ({
+      id: randomUUID(),
+      question: safeText(question.question).slice(0, 400),
+      options: question.options.map((option) => safeText(option).slice(0, 300)),
+      correctIndex: question.correctIndex,
+      topic: safeText(question.topic || 'uploaded material').slice(0, 100),
+      source: question.source,
+      explanation: safeText(question.explanation || '').slice(0, 800),
+      order: index + 1,
+    }))
+    .slice(0, 20);
+
+  return { flashcards, quiz };
+}
+
+async function generateStudyMaterials(files) {
+  const readableFiles = files.filter((file) => safeText(file.text));
+  if (!readableFiles.length) {
+    return { flashcards: [], quiz: [], mode: 'no_readable_text' };
+  }
+
+  try {
+    const result = await postJson(`${RAG_SERVICE_URL}/generate-study-materials`, {
+      courseId: RAG_COURSE_ID,
+      files: readableFiles.map((file) => ({
+        id: file.id,
+        name: file.originalName,
+        mimeType: file.mimeType,
+        text: file.text,
+      })),
+      flashcardCount: 16,
+      quizCount: 8,
+    }, 60000);
+    return {
+      ...normalizeGeneratedStudyMaterials(result, readableFiles),
+      mode: result.mode || 'rag_generation',
+    };
+  } catch (error) {
+    const flashcards = deriveDocumentFlashcards(readableFiles);
+    return {
+      flashcards,
+      quiz: deriveDocumentQuiz(flashcards),
+      mode: 'document_fallback',
+      error: error.message,
+    };
+  }
 }
 
 function dateOnly(year, month, day) {
@@ -324,6 +377,11 @@ function deriveDeadlines(files) {
   for (const file of files) {
     const text = file.text || '';
     const lines = text.split(/\n|(?<=[.!?])\s+/).map(safeText).filter(Boolean);
+    const explicitYears = [...text.matchAll(/\b(20\d{2})\b/g)].map((match) => Number(match[1]));
+    const baseYear = explicitYears[0] || new Date().getFullYear();
+    let inferredYear = baseYear;
+    let previousMonth = null;
+
     for (const line of lines) {
       const looksLikeDeadline = /\b(deadline|due|submit|submission|exam|assignment|deliverable|presentation)\b/i.test(line);
       if (!looksLikeDeadline) continue;
@@ -331,19 +389,27 @@ function deriveDeadlines(files) {
       let date = null;
       const iso = line.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
       const dmy = line.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})\b/);
-      const monthName = line.match(/\b(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s*(20\d{2})?\b/i);
+      const dayMonth = line.match(/\b(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+(20\d{2}))?\b/i);
+      const monthDay = line.match(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:,?\s+(20\d{2}))?\b/i);
 
       if (iso) date = dateOnly(Number(iso[1]), Number(iso[2]), Number(iso[3]));
       else if (dmy) date = dateOnly(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]));
-      else if (monthName) {
-        const year = monthName[3] ? Number(monthName[3]) : new Date().getFullYear();
-        date = dateOnly(
-          year,
-          monthMap[monthName[2].toLowerCase()] + 1,
-          Number(monthName[1]),
-        );
+      else if (dayMonth || monthDay) {
+        const monthName = dayMonth ? dayMonth[2] : monthDay[1];
+        const day = Number(dayMonth ? dayMonth[1] : monthDay[2]);
+        const explicitYear = Number(dayMonth ? dayMonth[3] : monthDay[3]) || null;
+        const month = monthMap[monthName.toLowerCase()] + 1;
+
+        if (explicitYear) {
+          inferredYear = explicitYear;
+        } else if (previousMonth && month < previousMonth && previousMonth - month >= 6) {
+          inferredYear += 1;
+        }
+        date = dateOnly(inferredYear, month, day);
+        previousMonth = month;
       }
 
+      if (!date) continue;
       deadlines.push({
         id: randomUUID(),
         title: line.slice(0, 120),
@@ -402,7 +468,7 @@ function deriveInsights(db) {
     + (Math.min(history.length, 3) / 3 * 15),
   ));
   return {
-    questionsAsked: (db.chatHistory || []).length,
+    questionsAsked: (db.chats || []).reduce((sum, chat) => sum + (chat.messages || []).length, 0),
     quizzesCompleted: history.length,
     quizAccuracy,
     cardsReviewed: reviewedCount,
@@ -583,6 +649,7 @@ async function answerWithRag(message) {
       courseId: RAG_COURSE_ID,
       question: message,
       k: 4,
+      useContext: true,
     }, 30000);
     return {
       answer: result.answer,
@@ -614,6 +681,49 @@ function isDirectAssignmentRequest(message) {
   const mentionsAssessment = /\b(assignment|homework|coursework|graded task|take-home exam)\b/.test(text);
   const requestsCompletion = /\b(give me the answer|solve (it|this|the|my)|do (it|this|my)|write (it|this|my|the code)|complete (it|this|my)|provide the solution|final answer)\b/.test(text);
   return mentionsAssessment && requestsCompletion;
+}
+
+function isDeadlineRequest(message) {
+  return /\b(deadline|deadlines|due date|due dates|when (?:is|are).*(?:due|exam|assignment|submission)|what.*(?:due|submit))\b/i.test(message);
+}
+
+function formatDeadlineDate(date) {
+  return new Intl.DateTimeFormat('en', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
+function buildDeadlineAnswer(deadlines) {
+  const dated = (deadlines || [])
+    .filter((deadline) => deadline.date)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  if (!dated.length) {
+    return {
+      answer: 'I could not find any dated deadlines in the uploaded files. Upload an assignment brief or syllabus containing explicit dates.',
+      confidence: 'low',
+      sources: [],
+      mode: 'deadlines',
+    };
+  }
+
+  const today = todayDateOnly();
+  const lines = dated.map((deadline) => {
+    const timing = deadline.date < today ? 'past' : deadline.date === today ? 'today' : 'upcoming';
+    return `- ${formatDeadlineDate(deadline.date)} (${timing}): ${deadline.title}`;
+  });
+  return {
+    answer: `I found these deadlines:\n${lines.join('\n')}`,
+    confidence: 'high',
+    sources: dated.map((deadline) => ({
+      source: deadline.source,
+      snippet: deadline.title,
+    })),
+    mode: 'deadlines',
+  };
 }
 
 function buildAssignmentHint(message, matches) {
@@ -682,9 +792,7 @@ function buildClarification(item) {
   };
 }
 
-function recomputeDerived(db) {
-  db.flashcards = deriveFlashcards(db.files || []);
-  db.quiz = deriveQuiz(db.flashcards || []);
+function recomputeDeadlines(db) {
   db.deadlines = deriveDeadlines(db.files || []);
   return db;
 }
@@ -703,13 +811,16 @@ function publicFile(file) {
 }
 
 function publicState(db) {
+  const activeChat = (db.chats || []).find((chat) => chat.id === db.activeChatId);
   return {
     files: (db.files || []).map(publicFile),
     flashcards: db.flashcards || [],
     quiz: db.quiz || [],
     deadlines: db.deadlines || [],
     progress: db.progress || emptyDb().progress,
-    chatHistory: db.chatHistory || [],
+    chats: db.chats || [],
+    activeChatId: activeChat?.id || null,
+    chatHistory: activeChat?.messages || [],
     notifications: deriveNotifications(db),
     insights: deriveInsights(db),
     nextAction: makeNextAction(db),
@@ -786,6 +897,42 @@ app.get('/api/files', asyncHandler(async (_req, res) => {
   res.json({ files: (db.files || []).map(publicFile) });
 }));
 
+app.post('/api/chats', asyncHandler(async (req, res) => {
+  const chat = await updateDb((state) => {
+    const now = new Date().toISOString();
+    const created = {
+      id: randomUUID(),
+      title: safeText(req.body?.title) || 'New chat',
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    };
+    state.chats = [created, ...(state.chats || [])];
+    state.activeChatId = created.id;
+    state.chatHistory = created.messages;
+    return created;
+  });
+  res.status(201).json(chat);
+}));
+
+app.delete('/api/chats/:id', asyncHandler(async (req, res) => {
+  const db = await updateDb((state) => {
+    const exists = (state.chats || []).some((chat) => chat.id === req.params.id);
+    if (!exists) {
+      const error = new Error('Chat not found');
+      error.status = 404;
+      throw error;
+    }
+    state.chats = (state.chats || []).filter((chat) => chat.id !== req.params.id);
+    if (state.activeChatId === req.params.id) {
+      state.activeChatId = state.chats[0]?.id || null;
+    }
+    state.chatHistory = state.chats.find((chat) => chat.id === state.activeChatId)?.messages || [];
+    return state;
+  });
+  res.json(publicState(db));
+}));
+
 app.post('/api/files', upload.array('files'), asyncHandler(async (req, res) => {
   const uploaded = [];
   const records = [];
@@ -823,10 +970,26 @@ app.post('/api/files', upload.array('files'), asyncHandler(async (req, res) => {
 
   const db = await updateDb((state) => {
     state.files.push(...records);
-    return recomputeDerived(state);
+    return recomputeDeadlines(state);
   });
   const rag = await syncRagIndex(db);
-  res.status(201).json({ uploaded, state: publicState(db), rag });
+  const generated = await generateStudyMaterials(db.files || []);
+  const generatedDb = await updateDb((state) => {
+    state.flashcards = generated.flashcards;
+    state.quiz = generated.quiz;
+    return state;
+  });
+  res.status(201).json({
+    uploaded,
+    state: publicState(generatedDb),
+    rag,
+    generation: {
+      mode: generated.mode,
+      flashcardCount: generated.flashcards.length,
+      quizCount: generated.quiz.length,
+      error: generated.error,
+    },
+  });
 }));
 
 app.delete('/api/files/:id', asyncHandler(async (req, res) => {
@@ -838,14 +1001,20 @@ app.delete('/api/files/:id', asyncHandler(async (req, res) => {
       throw error;
     }
     state.files = (state.files || []).filter((item) => item.id !== req.params.id);
-    recomputeDerived(state);
+    recomputeDeadlines(state);
     return { db: state, file: found };
   });
   if (file?.storedName) {
     await fsp.rm(path.join(UPLOAD_DIR, file.storedName), { force: true });
   }
   await syncRagIndex(db);
-  res.json(publicState(db));
+  const generated = await generateStudyMaterials(db.files || []);
+  const generatedDb = await updateDb((state) => {
+    state.flashcards = generated.flashcards;
+    state.quiz = generated.quiz;
+    return state;
+  });
+  res.json(publicState(generatedDb));
 }));
 
 app.post('/api/chat', chatRateLimiter, asyncHandler(async (req, res) => {
@@ -853,11 +1022,30 @@ app.post('/api/chat', chatRateLimiter, asyncHandler(async (req, res) => {
   if (!message) return res.status(400).json({ error: 'message is required' });
 
   const db = await readDb();
+  const requestedChatId = safeText(req.body?.chatId);
+  let chat = requestedChatId
+    ? (db.chats || []).find((item) => item.id === requestedChatId)
+    : (db.chats || []).find((item) => item.id === db.activeChatId);
+  if (requestedChatId && !chat) return res.status(404).json({ error: 'Chat not found' });
+
+  if (!chat) {
+    const now = new Date().toISOString();
+    chat = {
+      id: randomUUID(),
+      title: 'New chat',
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    };
+  }
   const matches = searchChunks(db.files || [], message);
   let response;
   let usedRag = false;
 
-  if (isDirectAssignmentRequest(message)) {
+  if (isDeadlineRequest(message)) {
+    const deadlines = deriveDeadlines(db.files || []);
+    response = buildDeadlineAnswer(deadlines);
+  } else if (isDirectAssignmentRequest(message)) {
     response = buildAssignmentHint(message, matches);
   } else if (/\b(where (can|should) i study|where is|which (lecture|file|slide|document))\b/i.test(message)) {
     response = buildStudyLocationAnswer(matches);
@@ -878,15 +1066,27 @@ app.post('/api/chat', chatRateLimiter, asyncHandler(async (req, res) => {
     createdAt: new Date().toISOString(),
   };
   await updateDb((state) => {
-    state.chatHistory = [...(state.chatHistory || []), item].slice(-50);
+    let target = (state.chats || []).find((entry) => entry.id === chat.id);
+    if (!target) {
+      target = { ...chat, messages: [] };
+      state.chats = [target, ...(state.chats || [])];
+    }
+    target.messages = [...(target.messages || []), item].slice(-50);
+    target.updatedAt = item.createdAt;
+    if (target.title === 'New chat') target.title = message.slice(0, 60);
+    state.activeChatId = target.id;
+    state.chatHistory = target.messages;
     awardActivity(state, 'question_asked', 5, message.slice(0, 120));
   });
-  res.json(item);
+  res.json({ ...item, chatId: chat.id });
 }));
 
 app.post('/api/chat/:id/confused', asyncHandler(async (req, res) => {
   const clarification = await updateDb((state) => {
-    const original = (state.chatHistory || []).find((item) => item.id === req.params.id);
+    const chat = (state.chats || []).find((entry) => (
+      (entry.messages || []).some((item) => item.id === req.params.id)
+    ));
+    const original = (chat?.messages || []).find((item) => item.id === req.params.id);
     if (!original) {
       const error = new Error('Chat answer not found');
       error.status = 404;
@@ -900,9 +1100,12 @@ app.post('/api/chat/:id/confused', asyncHandler(async (req, res) => {
       usedRag: false,
       createdAt: new Date().toISOString(),
     };
-    state.chatHistory = [...(state.chatHistory || []), item].slice(-50);
+    chat.messages = [...chat.messages, item].slice(-50);
+    chat.updatedAt = item.createdAt;
+    state.activeChatId = chat.id;
+    state.chatHistory = chat.messages;
     awardActivity(state, 'clarification_requested', 2, original.message.slice(0, 120));
-    return item;
+    return { ...item, chatId: chat.id };
   });
   res.json(clarification);
 }));
@@ -913,8 +1116,20 @@ app.get('/api/flashcards', asyncHandler(async (_req, res) => {
 }));
 
 app.post('/api/flashcards/generate', asyncHandler(async (_req, res) => {
-  const db = await updateDb((state) => recomputeDerived(state));
-  res.json({ flashcards: db.flashcards || [] });
+  const db = await readDb();
+  const generated = await generateStudyMaterials(db.files || []);
+  await updateDb((state) => {
+    state.flashcards = generated.flashcards;
+    state.quiz = generated.quiz;
+  });
+  res.json({
+    flashcards: generated.flashcards,
+    quiz: generated.quiz,
+    generation: {
+      mode: generated.mode,
+      error: generated.error,
+    },
+  });
 }));
 
 app.post('/api/flashcards/:id/review', asyncHandler(async (req, res) => {

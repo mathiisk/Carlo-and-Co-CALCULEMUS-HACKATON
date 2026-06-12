@@ -130,6 +130,7 @@ Request:
 
 ```json
 {
+  "chatId": "uuid",
   "message": "What is the deadline for the assignment?"
 }
 ```
@@ -139,6 +140,7 @@ Response:
 ```json
 {
   "id": "uuid",
+  "chatId": "uuid",
   "message": "What is the deadline for the assignment?",
   "answer": "...",
   "confidence": "medium",
@@ -151,13 +153,21 @@ Response:
 
 If the RAG service is not running, `usedRag` becomes `false` and the Node backend falls back to keyword search.
 
+### `POST /api/chats`
+
+Creates a new independent chat thread.
+
+### `DELETE /api/chats/:id`
+
+Deletes one chat thread and returns the updated frontend state.
+
 ### `GET /api/flashcards`
 
 Returns generated flashcards.
 
 ### `POST /api/flashcards/generate`
 
-Regenerates flashcards from uploaded file text.
+Regenerates and persists both flashcards and quiz questions from uploaded file text. Uses the RAG service generator when configured and a document-only fallback otherwise.
 
 ### `GET /api/quiz`
 
@@ -209,6 +219,10 @@ Request:
 }
 ```
 
+### `POST /generate-study-materials`
+
+Generates structured flashcards and multiple-choice quiz questions using only supplied uploaded-document text. Requires `GROQ_API_KEY`; the Node backend uses its document-only fallback when this endpoint is unavailable.
+
 ### `POST /answer`
 
 Retrieves relevant chunks and optionally asks Groq for a grounded answer.
@@ -219,6 +233,9 @@ Request:
 {
   "courseId": "default_course",
   "question": "Explain regular expressions",
-  "k": 4
+  "k": 4,
+  "useContext": true
 }
 ```
+
+`useContext` includes adjacent chunks from the same page, slide, section, or uploaded-text sequence around each semantic match.

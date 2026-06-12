@@ -108,12 +108,17 @@ class PostgresStateStore {
       [this.courseId, this.userId],
     );
     const chatResult = await queryable.query(
-      `SELECT * FROM (
-         SELECT id, message, answer, confidence, sources, used_rag, mode, created_at
-         FROM chat_exchanges WHERE course_id = $1 AND user_id = $2
-         ORDER BY created_at DESC LIMIT 50
-       ) recent_exchanges
+      `SELECT id, thread_id, message, answer, confidence, sources, used_rag, mode, created_at
+       FROM chat_exchanges
+       WHERE course_id = $1 AND user_id = $2
        ORDER BY created_at ASC`,
+      [this.courseId, this.userId],
+    );
+    const chatsResult = await queryable.query(
+      `SELECT id, title, created_at, updated_at
+       FROM chat_threads
+       WHERE course_id = $1 AND user_id = $2
+       ORDER BY updated_at DESC`,
       [this.courseId, this.userId],
     );
 
@@ -173,16 +178,25 @@ class PostgresStateStore {
           createdAt: asIso(row.created_at),
         })),
       },
-      chatHistory: chatResult.rows.map((row) => ({
-        id: row.id,
-        message: row.message,
-        answer: row.answer,
-        confidence: row.confidence,
-        sources: row.sources || [],
-        usedRag: row.used_rag,
-        mode: row.mode,
-        createdAt: asIso(row.created_at),
+      chats: chatsResult.rows.map((chat) => ({
+        id: chat.id,
+        title: chat.title,
+        createdAt: asIso(chat.created_at),
+        updatedAt: asIso(chat.updated_at),
+        messages: chatResult.rows
+          .filter((row) => row.thread_id === chat.id)
+          .map((row) => ({
+            id: row.id,
+            message: row.message,
+            answer: row.answer,
+            confidence: row.confidence,
+            sources: row.sources || [],
+            usedRag: row.used_rag,
+            mode: row.mode,
+            createdAt: asIso(row.created_at),
+          })),
       })),
+      activeChatId: chatsResult.rows[0]?.id || null,
     });
   }
 
@@ -235,7 +249,7 @@ class PostgresStateStore {
     await this.replaceDeadlines(client, state.deadlines);
     await this.replaceProgress(client, state.progress);
     await this.replaceQuizHistory(client, state.progress.quizHistory);
-    await this.replaceChatHistory(client, state.chatHistory);
+    await this.replaceChats(client, state.chats);
   }
 
   async replaceFiles(client, files) {
@@ -373,23 +387,38 @@ class PostgresStateStore {
     }
   }
 
-  async replaceChatHistory(client, history) {
+  async replaceChats(client, chats) {
     await client.query(
       'DELETE FROM chat_exchanges WHERE course_id = $1 AND user_id = $2',
       [this.courseId, this.userId],
     );
-    for (const item of history.slice(-50)) {
+    await client.query(
+      'DELETE FROM chat_threads WHERE course_id = $1 AND user_id = $2',
+      [this.courseId, this.userId],
+    );
+    for (const chat of chats) {
       await client.query(
-        `INSERT INTO chat_exchanges (
-           id, course_id, user_id, message, answer, confidence, sources,
-           used_rag, mode, created_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10)`,
+        `INSERT INTO chat_threads (
+           id, course_id, user_id, title, created_at, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6)`,
         [
-          item.id, this.courseId, this.userId, item.message, item.answer,
-          item.confidence, JSON.stringify(item.sources || []),
-          Boolean(item.usedRag), item.mode, item.createdAt,
+          chat.id, this.courseId, this.userId, chat.title,
+          chat.createdAt, chat.updatedAt,
         ],
       );
+      for (const item of (chat.messages || []).slice(-50)) {
+        await client.query(
+          `INSERT INTO chat_exchanges (
+             id, course_id, user_id, thread_id, message, answer, confidence,
+             sources, used_rag, mode, created_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)`,
+          [
+            item.id, this.courseId, this.userId, chat.id, item.message, item.answer,
+            item.confidence, JSON.stringify(item.sources || []),
+            Boolean(item.usedRag), item.mode, item.createdAt,
+          ],
+        );
+      }
     }
   }
 

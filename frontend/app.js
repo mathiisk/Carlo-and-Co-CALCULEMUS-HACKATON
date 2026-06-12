@@ -13,6 +13,8 @@ const state = {
   quiz: [],
   deadlines: [],
   progress: { xp: 0, streak: 0, level: 1, weakTopics: [], completedTasks: [], quizHistory: [] },
+  chats: [],
+  activeChatId: null,
   chatHistory: [],
   notifications: [],
   insights: { questionsAsked: 0, quizzesCompleted: 0, quizAccuracy: 0, cardsReviewed: 0, readiness: 0 },
@@ -61,16 +63,21 @@ function formatSize(bytes = 0) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-async function api(path, options = {}) {
-  const response = await fetch(`${state.apiBase}${path}`, {
-    ...options,
-    headers: options.body instanceof FormData ? options.headers : { 'Content-Type': 'application/json', ...(options.headers || {}) },
-  });
+async function api(path, options = {}, apiBase = state.apiBase) {
+  let response;
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      ...options,
+      headers: options.body instanceof FormData ? options.headers : { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    });
+  } catch (error) {
+    throw new Error(`Cannot reach the backend at ${apiBase}. Check that it is running and the API URL is correct.`);
+  }
   if (!response.ok) {
     let message = `Request failed: ${response.status}`;
     try {
       const error = await response.json();
-      message = error.error || message;
+      message = error.error || error.detail || error.message || message;
     } catch (_) {}
     throw new Error(message);
   }
@@ -80,19 +87,31 @@ async function api(path, options = {}) {
 async function connectAndLoad() {
   state.loading = true;
   render();
-  try {
-    await api('/health');
-    state.connected = true;
-    const data = await api('/state');
-    applyServerState(data);
-    try { state.ragStatus = await api('/rag/status'); } catch (_) { state.ragStatus = null; }
-  } catch (error) {
-    state.connected = false;
-    toast(`Backend not connected: ${error.message}`);
-  } finally {
-    state.loading = false;
-    render();
+  const candidates = [...new Set([state.apiBase, DEFAULT_API_BASE])];
+  let lastError;
+
+  for (const apiBase of candidates) {
+    try {
+      await api('/health', {}, apiBase);
+      const data = await api('/state', {}, apiBase);
+      state.apiBase = apiBase;
+      localStorage.setItem(API_BASE_KEY, apiBase);
+      state.connected = true;
+      applyServerState(data);
+      try { state.ragStatus = await api('/rag/status'); } catch (_) { state.ragStatus = null; }
+      lastError = null;
+      break;
+    } catch (error) {
+      lastError = error;
+    }
   }
+
+  if (lastError) {
+    state.connected = false;
+    toast(`Backend not connected: ${lastError.message}`);
+  }
+  state.loading = false;
+  render();
 }
 
 function applyServerState(data) {
@@ -101,6 +120,8 @@ function applyServerState(data) {
   state.quiz = data.quiz || [];
   state.deadlines = data.deadlines || [];
   state.progress = data.progress || state.progress;
+  state.chats = data.chats || [];
+  state.activeChatId = data.activeChatId || state.chats[0]?.id || null;
   state.chatHistory = data.chatHistory || [];
   state.notifications = data.notifications || [];
   state.insights = data.insights || state.insights;
@@ -301,6 +322,7 @@ function fileRow(file) {
 }
 
 function chatView() {
+  const activeChat = state.chats.find(chat => chat.id === state.activeChatId);
   const messages = [
     { role: 'carlo', text: state.files.length ? 'Ask me something about your uploaded files.' : 'Upload files first, then I can answer from them.' },
     ...state.chatHistory.flatMap(item => ([
@@ -321,8 +343,24 @@ function chatView() {
         </form>
       </div>
       <div class="side-stack">
+        <div class="card card-pad chat-list-card">
+          <div class="section-head">
+            <div><div class="section-title">Chats</div><div class="section-sub">${state.chats.length} conversation${state.chats.length === 1 ? '' : 's'}</div></div>
+            <button class="btn primary" data-action="new-chat" ${state.connected ? '' : 'disabled'}>+ New</button>
+          </div>
+          <div class="chat-list">
+            ${state.chats.length ? state.chats.map(chat => `
+              <div class="chat-list-row ${chat.id === activeChat?.id ? 'active' : ''}">
+                <button class="chat-list-select" data-action="select-chat" data-id="${esc(chat.id)}">
+                  <strong>${esc(chat.title || 'New chat')}</strong>
+                  <span>${(chat.messages || []).length} message${(chat.messages || []).length === 1 ? '' : 's'}</span>
+                </button>
+                <button class="chat-list-delete" title="Delete chat" aria-label="Delete ${esc(chat.title || 'chat')}" data-action="delete-chat" data-id="${esc(chat.id)}">×</button>
+              </div>
+            `).join('') : '<div class="empty">Start a new conversation.</div>'}
+          </div>
+        </div>
         <div class="card card-pad"><div class="section-title">Grounding</div><div class="note" style="margin-top:12px">The Node backend always works with uploaded text. If the optional Python RAG service is running, chat uses embeddings + ChromaDB + optional Groq; otherwise it falls back to keyword search.</div></div>
-        <div class="card card-pad"><div class="section-title">Available sources</div>${state.files.length ? state.files.map(f => `<div class="source" style="margin-top:8px">${esc(f.originalName)}</div>`).join('') : '<div class="empty">No sources yet.</div>'}</div>
       </div>
     </div>
   `;
@@ -360,7 +398,7 @@ function cardsView() {
 }
 
 function quizView() {
-  if (!state.quiz.length) return emptyGeneratedView('Quiz', 'Upload files first. The backend will generate questions from the generated flashcards.', 'upload');
+  if (!state.quiz.length) return emptyGeneratedView('Quiz', 'Upload documents with enough distinct facts. Carlo will generate and save grounded quiz questions from their content.', 'upload');
   if (state.quizResult) return quizResultsView();
   return `
     <div class="card card-pad">
@@ -490,7 +528,8 @@ async function handleUpload(files) {
     const data = await api('/files', { method: 'POST', body: formData });
     applyServerState(data.state);
     setView('upload');
-    toast(`Uploaded ${data.uploaded.length} file(s). Study data regenerated.${data.rag?.indexed ? ' RAG index updated.' : ''}`);
+    const mode = data.generation?.mode === 'groq_generation' ? 'AI-generated' : 'document-generated';
+    toast(`Uploaded ${data.uploaded.length} file(s). ${data.generation?.flashcardCount || 0} flashcards and ${data.generation?.quizCount || 0} quiz questions ${mode}.`);
   } catch (error) {
     toast(error.message);
   } finally {
@@ -506,7 +545,7 @@ async function deleteFile(id) {
   try {
     const data = await api(`/files/${encodeURIComponent(id)}`, { method: 'DELETE' });
     applyServerState(data);
-    toast('File deleted and study data regenerated.');
+    toast('File deleted. Saved flashcards and quiz were regenerated from the remaining documents.');
   } catch (error) {
     toast(error.message);
   } finally {
@@ -519,9 +558,27 @@ async function sendChat(message) {
   state.loading = true;
   render();
   try {
-    await api('/chat', { method: 'POST', body: JSON.stringify({ message }) });
-    const data = await api('/state');
-    applyServerState(data);
+    const item = await api('/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message, chatId: state.activeChatId }),
+    });
+    let chat = state.chats.find(entry => entry.id === item.chatId);
+    if (!chat) {
+      chat = {
+        id: item.chatId,
+        title: message.slice(0, 60),
+        createdAt: item.createdAt,
+        updatedAt: item.createdAt,
+        messages: [],
+      };
+      state.chats = [chat, ...state.chats];
+    }
+    chat.messages = [...(chat.messages || []), item].slice(-50);
+    chat.updatedAt = item.createdAt;
+    if (chat.title === 'New chat') chat.title = message.slice(0, 60);
+    state.activeChatId = chat.id;
+    state.chatHistory = chat.messages;
+    state.insights.questionsAsked = (state.insights.questionsAsked || 0) + 1;
   } catch (error) {
     toast(error.message);
   } finally {
@@ -568,12 +625,47 @@ async function regenerateCards() {
   try {
     const data = await api('/flashcards/generate', { method: 'POST' });
     state.flashcards = data.flashcards || [];
-    toast('Flashcards regenerated.');
+    state.quiz = data.quiz || [];
+    state.quizAnswers = {};
+    state.quizResult = null;
+    const mode = data.generation?.mode === 'groq_generation' ? 'with AI' : 'from document facts';
+    toast(`Generated ${state.flashcards.length} flashcards and ${state.quiz.length} quiz questions ${mode}.`);
   } catch (error) {
     toast(error.message);
   } finally {
     state.loading = false;
     render();
+  }
+}
+
+async function createChat() {
+  try {
+    const chat = await api('/chats', { method: 'POST', body: JSON.stringify({}) });
+    state.chats = [chat, ...state.chats.filter(item => item.id !== chat.id)];
+    state.activeChatId = chat.id;
+    state.chatHistory = [];
+    render();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+function selectChat(id) {
+  const chat = state.chats.find(item => item.id === id);
+  if (!chat) return;
+  state.activeChatId = chat.id;
+  state.chatHistory = chat.messages || [];
+  render();
+}
+
+async function deleteChat(id) {
+  if (!confirm('Delete this chat?')) return;
+  try {
+    const data = await api(`/chats/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    applyServerState(data);
+    render();
+  } catch (error) {
+    toast(error.message);
   }
 }
 
@@ -587,6 +679,9 @@ function bindEvents() {
         document.getElementById('fileInput').click();
       }
       if (action === 'go') setView(el.dataset.view);
+      if (action === 'new-chat') createChat();
+      if (action === 'select-chat') selectChat(el.dataset.id);
+      if (action === 'delete-chat') deleteChat(el.dataset.id);
       if (action === 'delete-file') deleteFile(el.dataset.id);
       if (action === 'flip-card') { state.flipped = !state.flipped; render(); }
       if (action === 'next-card') { state.cardIndex = (state.cardIndex + 1) % Math.max(state.flashcards.length, 1); state.flipped = false; render(); }
