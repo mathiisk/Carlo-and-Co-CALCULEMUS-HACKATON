@@ -13,7 +13,12 @@ process.env.DATA_DIR = path.join(testRoot, 'data');
 process.env.UPLOAD_DIR = path.join(testRoot, 'uploads');
 process.env.RAG_SERVICE_URL = 'http://127.0.0.1:9';
 
-const { startServer, stopServer } = require('../server');
+const {
+  parseDocumentLocation,
+  resolveVisualFollowUp,
+  startServer,
+  stopServer,
+} = require('../server');
 
 let baseUrl;
 
@@ -47,6 +52,7 @@ test('serves the frontend and health endpoint', async () => {
   const html = await frontendResponse.text();
   assert.equal(frontendResponse.status, 200);
   assert.match(html, /Carlo & Co\. Study Companion/);
+  assert.match(html, /id="folderInput"[^>]*webkitdirectory/);
   assert.equal(frontendResponse.headers.get('x-powered-by'), null);
   assert.ok(frontendResponse.headers.get('content-security-policy'));
 });
@@ -63,6 +69,38 @@ test('returns JSON errors for invalid API requests', async () => {
   const missingResponse = await fetch(`${baseUrl}/api/not-a-route`);
   assert.equal(missingResponse.status, 404);
   assert.deepEqual(await missingResponse.json(), { error: 'API route not found' });
+});
+
+test('recognizes exact lecture page questions', () => {
+  assert.deepEqual(
+    parseDocumentLocation('what concept is being explained on slide L03 page 57'),
+    { source: 'L03', page: 57 },
+  );
+  assert.deepEqual(
+    parseDocumentLocation('slide 23 lecture 1 describe the image'),
+    { source: 'lecture1', page: 23 },
+  );
+});
+
+test('resolves visual follow-ups from the previous cited page', () => {
+  assert.equal(
+    resolveVisualFollowUp('describe the image', [{
+      sources: [{ source: 'L01_introduction.pdf', location: 23 }],
+    }]),
+    'L01_introduction.pdf page 23: describe the image',
+  );
+  assert.equal(
+    resolveVisualFollowUp('describe the image', []),
+    'describe the image',
+  );
+});
+
+test('allows the current uploads to be reindexed on demand', async () => {
+  const response = await fetch(`${baseUrl}/api/rag/reindex`, { method: 'POST' });
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.indexed, false);
+  assert.equal(result.available, false);
 });
 
 test('answers and persists chat messages when the optional RAG service is offline', async () => {
@@ -241,6 +279,65 @@ test('answers deadline questions from structured dates instead of unrelated chun
   assert.match(answer.answer, /December 9, 2026/);
   assert.match(answer.answer, /January 5, 2027/);
   assert.equal(answer.sources.every((source) => source.source === 'schedule.txt'), true);
+});
+
+test('deduplicates deadline examples and prioritizes upcoming items', async () => {
+  const form = new FormData();
+  form.append(
+    'files',
+    new Blob([
+      'Deadline: October 7, 2025. Tuesday October 7 is the deadline. '
+      + 'December 9: submit a draft of your first few sections. '
+      + 'January 5: submit the paper and code.',
+    ]),
+    'L04_text_categorization.txt',
+  );
+  form.append(
+    'files',
+    new Blob([
+      'The assignment deadline is 30 June 2026. '
+      + 'Deadline: 30 June 2026.',
+    ]),
+    'course_schedule.txt',
+  );
+
+  const uploadResponse = await fetch(`${baseUrl}/api/files`, {
+    method: 'POST',
+    body: form,
+  });
+  assert.equal(uploadResponse.status, 201);
+
+  const response = await fetch(`${baseUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'What are the deadlines?' }),
+  });
+  const answer = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.match(answer.answer, /Upcoming deadlines:/);
+  assert.equal((answer.answer.match(/June 30, 2026/g) || []).length, 1);
+  assert.doesNotMatch(answer.answer, /October 7, 2025/);
+  assert.match(answer.answer, /past deadlines? (?:was|were) omitted/);
+  assert.ok(answer.sources.length <= 4);
+  assert.equal(answer.sources[0].source, 'course_schedule.txt');
+});
+
+test('refuses questions that are unsupported by uploaded files', async () => {
+  const response = await fetch(`${baseUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'What is the capital of France?' }),
+  });
+  const answer = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(answer.mode, 'insufficient_evidence');
+  assert.equal(
+    answer.answer,
+    "Sorry, I don't have enough knowledge in the files you uploaded to answer this question.",
+  );
+  assert.deepEqual(answer.sources, []);
 });
 
 test('rejects unsupported upload types', async () => {

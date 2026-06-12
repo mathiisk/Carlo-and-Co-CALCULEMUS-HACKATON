@@ -7,6 +7,10 @@ backend and can also load a local folder directly for experiments.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import io
+import json
 import os
 import re
 from pathlib import Path
@@ -15,6 +19,7 @@ from typing import Any, Dict, Iterable, List
 import chromadb
 import docx
 from bs4 import BeautifulSoup
+from pdf2image import convert_from_path
 from pypdf import PdfReader
 from pptx import Presentation
 from sentence_transformers import SentenceTransformer
@@ -22,12 +27,105 @@ from sentence_transformers import SentenceTransformer
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 CHROMA_PATH = DATA_DIR / "chroma_db"
+VISION_CACHE_FILE = DATA_DIR / "vision_cache.json"
 MODEL_NAME = os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
+VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 embedder = SentenceTransformer(MODEL_NAME)
 client = chromadb.PersistentClient(path=str(CHROMA_PATH))
+
+
+def _load_vision_cache() -> Dict[str, str]:
+    try:
+        return json.loads(VISION_CACHE_FILE.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def _save_vision_cache(cache: Dict[str, str]) -> None:
+    temporary = VISION_CACHE_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+    temporary.replace(VISION_CACHE_FILE)
+
+
+def _vision_cache_key(path: str | Path, page_num: int) -> str:
+    pdf_path = Path(path).resolve()
+    stat = pdf_path.stat()
+    fingerprint = hashlib.sha256(
+        f"{pdf_path}:{stat.st_size}:{stat.st_mtime_ns}".encode()
+    ).hexdigest()[:20]
+    return f"{fingerprint}:page:{page_num}"
+
+
+def describe_pdf_page(path: str | Path, page_num: int, groq_client) -> str:
+    """Render and describe one PDF page, caching the grounded vision result."""
+    pdf_path = Path(path).resolve()
+    if not pdf_path.is_file():
+        raise FileNotFoundError(f"Uploaded PDF is unavailable: {pdf_path.name}")
+    if page_num < 1:
+        raise ValueError("Page numbers start at 1")
+
+    cache = _load_vision_cache()
+    cache_key = _vision_cache_key(pdf_path, page_num)
+    if cache_key in cache:
+        return cache[cache_key]
+
+    images = convert_from_path(
+        str(pdf_path),
+        dpi=150,
+        first_page=page_num,
+        last_page=page_num,
+        fmt="png",
+        thread_count=1,
+    )
+    if not images:
+        raise ValueError(f"Could not render page {page_num}")
+
+    buffer = io.BytesIO()
+    images[0].save(buffer, format="PNG")
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    response = groq_client.chat.completions.create(
+        model=VISION_MODEL,
+        max_tokens=1024,
+        temperature=0.1,
+        messages=[{
+            "role": "user",
+            "content": [
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:image/png;base64,{encoded}"},
+                },
+                {
+                    "type": "text",
+                    "text": (
+                        "This is a page from an uploaded university course PDF. "
+                        "Describe only what is visible on this page. Explain any diagram, "
+                        "flowchart, graph, table, figure, labels, relationships, or steps. "
+                        "Transcribe important readable text. Do not add outside facts."
+                    ),
+                },
+            ],
+        }],
+    )
+    description = (response.choices[0].message.content or "").strip()
+    cache[cache_key] = description
+    _save_vision_cache(cache)
+    return description
+
+
+def pdf_image_pages(path: str | Path) -> tuple[int, set[int]]:
+    """Return PDF page count and pages containing embedded raster images."""
+    reader = PdfReader(str(path))
+    image_pages = set()
+    for index, page in enumerate(reader.pages, start=1):
+        try:
+            if list(page.images):
+                image_pages.add(index)
+        except Exception:
+            continue
+    return len(reader.pages), image_pages
 
 
 def clean_collection_name(name: str) -> str:
@@ -164,7 +262,8 @@ def index_chunks(course_name: str, raw_chunks: List[Dict[str, Any]]):
     docs, metadatas, ids = [], [], []
     counter = 0
     for chunk in normalise_raw_chunks(raw_chunks):
-        pieces = [chunk["text"]] if "section" in chunk and len(chunk["text"]) < 1200 else split_text(chunk["text"])
+        has_location = any(key in chunk for key in ("page", "slide", "section"))
+        pieces = [chunk["text"]] if has_location and len(chunk["text"]) < 1200 else split_text(chunk["text"])
         for piece_index, piece in enumerate(pieces):
             meta = {k: v for k, v in chunk.items() if k != "text"}
             meta["chunk"] = piece_index + 1

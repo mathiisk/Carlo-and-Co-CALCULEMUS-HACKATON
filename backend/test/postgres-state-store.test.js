@@ -45,6 +45,10 @@ test('PostgreSQL migrations and state adapter round-trip application state', {
       error: null,
       text: 'PostgreSQL transactions keep related application writes consistent.',
       summary: 'PostgreSQL transaction notes.',
+      ragChunks: [{
+        text: 'PostgreSQL transactions keep related writes atomic.',
+        page: 3,
+      }],
     });
     state.flashcards.push({
       id: randomUUID(),
@@ -100,6 +104,7 @@ test('PostgreSQL migrations and state adapter round-trip application state', {
     const saved = await store.read();
 
     assert.equal(saved.files[0].id, fileId);
+    assert.deepEqual(saved.files[0].ragChunks, state.files[0].ragChunks);
     assert.equal(saved.flashcards[0].topic, 'transactions');
     assert.deepEqual(saved.quiz[0].options, state.quiz[0].options);
     assert.equal(saved.deadlines[0].date, '2026-06-30');

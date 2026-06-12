@@ -153,6 +153,15 @@ Response:
 
 If the RAG service is not running, `usedRag` becomes `false` and the Node backend falls back to keyword search.
 
+For questions about a diagram, graph, chart, table, figure, screenshot, or image
+on a named PDF page, the RAG agent can render that exact uploaded page and use a
+cached Groq vision description. This requires `GROQ_API_KEY`.
+
+### `POST /api/rag/reindex`
+
+Rebuilds the RAG collection from all currently uploaded files, including PDF
+page paths and image metadata.
+
 ### `POST /api/chats`
 
 Creates a new independent chat thread.

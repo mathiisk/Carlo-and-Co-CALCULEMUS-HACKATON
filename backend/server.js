@@ -38,7 +38,7 @@ const RAG_SERVICE_URL = process.env.RAG_SERVICE_URL || 'http://localhost:8000';
 const RAG_COURSE_ID = process.env.RAG_COURSE_ID || 'default_course';
 const MAX_JSON_SIZE = process.env.MAX_JSON_SIZE || '1mb';
 const MAX_FILE_SIZE_MB = envInt('MAX_FILE_SIZE_MB', 25, 1);
-const MAX_FILES_PER_UPLOAD = envInt('MAX_FILES_PER_UPLOAD', 10, 1);
+const MAX_FILES_PER_UPLOAD = envInt('MAX_FILES_PER_UPLOAD', 100, 1);
 const API_RATE_LIMIT_PER_MINUTE = envInt('API_RATE_LIMIT_PER_MINUTE', 120, 1);
 const CHAT_RATE_LIMIT_PER_MINUTE = envInt('CHAT_RATE_LIMIT_PER_MINUTE', 20, 1);
 const SERVE_FRONTEND = envBool('SERVE_FRONTEND', true);
@@ -176,21 +176,49 @@ function getKeywordCandidates(text) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 18).map(([word]) => word);
 }
 
-async function extractText(filePath, originalName, mimeType) {
+async function renderPdfPage(pageData) {
+  const content = await pageData.getTextContent({
+    normalizeWhitespace: false,
+    disableCombineTextItems: false,
+  });
+  let text = '';
+  let lastY;
+  for (const item of content.items || []) {
+    if (lastY === item.transform[5] || lastY === undefined) {
+      text += item.str;
+    } else {
+      text += `\n${item.str}`;
+    }
+    lastY = item.transform[5];
+  }
+  return text.trim();
+}
+
+async function extractDocument(filePath, originalName, mimeType) {
   const ext = path.extname(originalName || filePath).toLowerCase();
   if (['.txt', '.md', '.csv', '.json', '.html', '.css', '.js', '.py'].includes(ext)) {
-    return fsp.readFile(filePath, 'utf8');
+    return { text: await fsp.readFile(filePath, 'utf8'), chunks: [] };
   }
   if (ext === '.docx' || mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
     const mammoth = require('mammoth');
     const result = await mammoth.extractRawText({ path: filePath });
-    return result.value || '';
+    return { text: result.value || '', chunks: [] };
   }
   if (ext === '.pdf' || mimeType === 'application/pdf') {
     const pdfParse = require('pdf-parse');
     const buffer = await fsp.readFile(filePath);
-    const result = await pdfParse(buffer);
-    return result.text || '';
+    const chunks = [];
+    const result = await pdfParse(buffer, {
+      pagerender: async (pageData) => {
+        const text = await renderPdfPage(pageData);
+        chunks.push({ text, page: chunks.length + 1 });
+        return text;
+      },
+    });
+    return {
+      text: result.text || chunks.map((chunk) => chunk.text).join('\n\n'),
+      chunks: chunks.filter((chunk) => safeText(chunk.text)),
+    };
   }
   if (ext === '.pptx' || mimeType === 'application/vnd.openxmlformats-officedocument.presentationml.presentation') {
     const officeParser = require('officeparser');
@@ -199,9 +227,9 @@ async function extractText(filePath, originalName, mimeType) {
       ignoreNotes: false,
     });
     const result = await ast.to('text');
-    return String(result.value || '');
+    return { text: String(result.value || ''), chunks: [] };
   }
-  return '';
+  return { text: '', chunks: [] };
 }
 
 function summarizeFile(text) {
@@ -383,7 +411,7 @@ function deriveDeadlines(files) {
     let previousMonth = null;
 
     for (const line of lines) {
-      const looksLikeDeadline = /\b(deadline|due|submit|submission|exam|assignment|deliverable|presentation)\b/i.test(line);
+      const looksLikeDeadline = /\b(deadline|due|submit|submission|hand[\s-]?in|exam|self-enrolment|enrollment|closes?|ends?)\b/i.test(line);
       if (!looksLikeDeadline) continue;
 
       let date = null;
@@ -412,14 +440,80 @@ function deriveDeadlines(files) {
       if (!date) continue;
       deadlines.push({
         id: randomUUID(),
-        title: line.slice(0, 120),
+        title: cleanDeadlineTitle(line).slice(0, 160),
         date,
         source: file.originalName,
         status: 'detected',
       });
     }
   }
-  return dedupeBy(deadlines, (d) => `${d.title}-${d.date}-${d.source}`).slice(0, 20);
+  return mergeDeadlines(deadlines).slice(0, 20);
+}
+
+function cleanDeadlineTitle(value) {
+  return safeText(value)
+    .replace(/^[\s•➢>*-]+/, '')
+    .replace(/^deadline\s*:?\s*/i, '')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .trim();
+}
+
+function deadlineTaskTokens(title) {
+  const ignored = new Set([
+    'a', 'an', 'and', 'at', 'by', 'deadline', 'due', 'for', 'in', 'is', 'of',
+    'on', 'the', 'to', 'submit', 'submission', 'january', 'february', 'march',
+    'april', 'may', 'june', 'july', 'august', 'september', 'october',
+    'november', 'december',
+  ]);
+  return new Set(
+    cleanDeadlineTitle(title)
+      .toLowerCase()
+      .replace(/\b20\d{2}\b/g, '')
+      .replace(/\b\d{1,2}(?::\d{2})?\b/g, '')
+      .match(/[a-z][a-z-]{2,}/g)
+      ?.filter((token) => !ignored.has(token)) || [],
+  );
+}
+
+function deadlineSimilarity(left, right) {
+  const leftTokens = deadlineTaskTokens(left);
+  const rightTokens = deadlineTaskTokens(right);
+  if (!leftTokens.size || !rightTokens.size) return 1;
+  const intersection = [...leftTokens].filter((token) => rightTokens.has(token)).length;
+  return intersection / Math.min(leftTokens.size, rightTokens.size);
+}
+
+function deadlineSourcePriority(source = '') {
+  const name = source.toLowerCase();
+  if (/\b(syllabus|schedule|course[_ -]?notes)\b/.test(name)) return 5;
+  if (/\b(final[_ -]?assignment|assignment[_ -]?\d|assignment instructions)\b/.test(name)) return 4;
+  if (/\b(exam[_ -]?preparation|introduction of final assignment)\b/.test(name)) return 3;
+  return 1;
+}
+
+function mergeDeadlines(deadlines) {
+  const merged = [];
+  for (const deadline of deadlines.sort((a, b) => a.date.localeCompare(b.date))) {
+    const existing = merged.find((item) => (
+      item.date === deadline.date
+      && deadlineSimilarity(item.title, deadline.title) >= 0.45
+    ));
+    if (!existing) {
+      merged.push({ ...deadline, sources: [deadline.source] });
+      continue;
+    }
+
+    existing.sources = [...new Set([...existing.sources, deadline.source])];
+    const existingScore = deadlineSourcePriority(existing.source);
+    const candidateScore = deadlineSourcePriority(deadline.source);
+    const candidateIsBetter = candidateScore > existingScore
+      || (candidateScore === existingScore && deadline.title.length > existing.title.length);
+    if (candidateIsBetter) {
+      existing.title = deadline.title;
+      existing.source = deadline.source;
+    }
+  }
+  return merged;
 }
 
 function todayDateOnly(now = new Date()) {
@@ -623,14 +717,7 @@ async function ragHealth() {
 }
 
 async function syncRagIndex(db) {
-  const files = (db.files || [])
-    .filter((file) => safeText(file.text).length > 0)
-    .map((file) => ({
-      id: file.id,
-      name: file.originalName,
-      mimeType: file.mimeType,
-      text: file.text,
-    }));
+  const files = buildRagFiles(db.files || []);
 
   try {
     const result = await postJson(`${RAG_SERVICE_URL}/index-texts`, {
@@ -640,6 +727,104 @@ async function syncRagIndex(db) {
     return { available: true, indexed: true, ...result };
   } catch (error) {
     return { available: false, indexed: false, url: RAG_SERVICE_URL, error: error.message };
+  }
+}
+
+function buildRagFiles(files) {
+  return files
+    .filter((file) => safeText(file.text).length > 0)
+    .map((file) => ({
+      id: file.id,
+      name: file.originalName,
+      mimeType: file.mimeType,
+      text: file.text,
+      chunks: file.ragChunks || [],
+      path: file.storedName ? path.join(UPLOAD_DIR, file.storedName) : null,
+    }));
+}
+
+async function extractDeadlinesWithRag(files) {
+  try {
+    const result = await postJson(`${RAG_SERVICE_URL}/extract-deadlines`, {
+      courseId: RAG_COURSE_ID,
+      files: buildRagFiles(files),
+    }, 90000);
+    return (result.deadlines || []).map((deadline) => ({
+      id: randomUUID(),
+      title: deadline.task,
+      date: deadline.date,
+      source: deadline.source,
+      status: 'detected',
+      topic: deadline.topic,
+      location: deadline.location,
+    }));
+  } catch (_) {
+    return [];
+  }
+}
+
+function parseDocumentLocation(message) {
+  const pageMatch = message.match(/\b(?:page|slide|section)\s*(?:number\s*)?(\d+)\b/i);
+  if (!pageMatch) return null;
+  const sourceMatch = message.match(/\bL(?:ecture)?\s*0*(\d{1,3})\b/i)
+    || message.match(/\b([\w .-]+\.(?:pdf|pptx|docx))\b/i);
+  if (!sourceMatch) return null;
+  const source = sourceMatch[0].replace(/\s+/g, '');
+  return { source, page: Number(pageMatch[1]) };
+}
+
+function resolveVisualFollowUp(message, messages = []) {
+  if (parseDocumentLocation(message)) return message;
+  const isVisualFollowUp = /\b(describe|explain|analy[sz]e|show|tell me about|what (?:is|does)).*\b(image|diagram|figure|graph|chart|table|visual|picture|it)\b|\bwhat does it show\b/i.test(message);
+  if (!isVisualFollowUp) return message;
+
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const source = (messages[index].sources || []).find((item) => (
+      item.source
+      && /\.(?:pdf|pptx)$/i.test(item.source)
+      && item.location !== undefined
+      && item.location !== null
+    ));
+    if (source) {
+      return `${source.source} page ${source.location}: ${message}`;
+    }
+  }
+  return message;
+}
+
+function normaliseSourceHint(value) {
+  return safeText(value).toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+async function ensureLocationMetadata(db, location) {
+  const hint = normaliseSourceHint(location.source);
+  const lectureNumber = location.source.match(/\d+/)?.[0];
+  const file = (db.files || []).find((item) => {
+    const name = normaliseSourceHint(item.originalName);
+    if (name.includes(hint)) return true;
+    return lectureNumber && name.includes(`l${lectureNumber.padStart(2, '0')}`);
+  });
+  if (!file || (file.ragChunks || []).some((chunk) => chunk.page === location.page)) {
+    return db;
+  }
+  if (!file.storedName) return db;
+
+  const storedPath = path.join(UPLOAD_DIR, file.storedName);
+  try {
+    const extracted = await extractDocument(storedPath, file.originalName, file.mimeType);
+    if (!extracted.chunks.length) return db;
+    return updateDb((state) => {
+      const target = (state.files || []).find((item) => item.id === file.id);
+      if (target) {
+        target.text = extracted.text;
+        target.ragChunks = extracted.chunks;
+        target.summary = summarizeFile(extracted.text);
+      }
+      return state;
+    });
+  } catch (error) {
+    console.error(`Could not rebuild page metadata for ${file.originalName}`, error);
+    return db;
   }
 }
 
@@ -663,15 +848,18 @@ async function answerWithRag(message) {
 }
 
 function searchChunks(files, query) {
-  const tokens = safeText(query).toLowerCase().split(/\W+/).filter((token) => token.length > 2);
+  const ignored = new Set(['about', 'are', 'can', 'could', 'does', 'from', 'how', 'is', 'the', 'this', 'what', 'when', 'where', 'which', 'who', 'why', 'would', 'your']);
+  const tokens = safeText(query).toLowerCase().match(/[a-z0-9]+/g)
+    ?.filter((token) => token.length > 2 && !ignored.has(token)) || [];
+  const minimumScore = Math.max(1, Math.ceil(tokens.length * 0.5));
   const chunks = buildChunks(files);
   return chunks
     .map((chunk) => {
-      const lower = chunk.text.toLowerCase();
-      const score = tokens.reduce((sum, token) => sum + (lower.includes(token) ? 1 : 0), 0);
+      const words = new Set(chunk.text.toLowerCase().match(/[a-z0-9]+/g) || []);
+      const score = tokens.reduce((sum, token) => sum + (words.has(token) ? 1 : 0), 0);
       return { ...chunk, score };
     })
-    .filter((chunk) => chunk.score > 0)
+    .filter((chunk) => chunk.score >= minimumScore)
     .sort((a, b) => b.score - a.score || a.text.length - b.text.length)
     .slice(0, 4);
 }
@@ -697,9 +885,13 @@ function formatDeadlineDate(date) {
 }
 
 function buildDeadlineAnswer(deadlines) {
-  const dated = (deadlines || [])
+  const dated = mergeDeadlines((deadlines || [])
     .filter((deadline) => deadline.date)
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .map((deadline) => ({
+      ...deadline,
+      title: cleanDeadlineTitle(deadline.title),
+      sources: deadline.sources || [deadline.source],
+    })));
 
   if (!dated.length) {
     return {
@@ -711,17 +903,26 @@ function buildDeadlineAnswer(deadlines) {
   }
 
   const today = todayDateOnly();
-  const lines = dated.map((deadline) => {
+  const upcoming = dated.filter((deadline) => deadline.date >= today);
+  const selected = upcoming.length ? upcoming : dated.slice(-5);
+  const lines = selected.map((deadline) => {
     const timing = deadline.date < today ? 'past' : deadline.date === today ? 'today' : 'upcoming';
     return `- ${formatDeadlineDate(deadline.date)} (${timing}): ${deadline.title}`;
   });
+  const omittedPast = upcoming.length ? dated.filter((deadline) => deadline.date < today).length : 0;
+  const suffix = omittedPast
+    ? `\n\n${omittedPast} past deadline${omittedPast === 1 ? ' was' : 's were'} omitted.`
+    : '';
+  const uniqueSources = [];
+  for (const deadline of selected) {
+    for (const source of deadline.sources || [deadline.source]) {
+      if (!uniqueSources.includes(source)) uniqueSources.push(source);
+    }
+  }
   return {
-    answer: `I found these deadlines:\n${lines.join('\n')}`,
+    answer: `${upcoming.length ? 'Upcoming deadlines' : 'Most recent deadlines'}:\n${lines.join('\n')}${suffix}`,
     confidence: 'high',
-    sources: dated.map((deadline) => ({
-      source: deadline.source,
-      snippet: deadline.title,
-    })),
+    sources: uniqueSources.slice(0, 4).map((source) => ({ source })),
     mode: 'deadlines',
   };
 }
@@ -765,9 +966,10 @@ function buildStudyLocationAnswer(matches) {
 function buildAnswer(message, matches) {
   if (!matches.length) {
     return {
-      answer: 'I could not find enough evidence in the uploaded files to answer this confidently. Try uploading the relevant lecture notes, assignment PDF, or syllabus first.',
+      answer: "Sorry, I don't have enough knowledge in the files you uploaded to answer this question.",
       confidence: 'low',
       sources: [],
+      mode: 'insufficient_evidence',
     };
   }
 
@@ -887,6 +1089,11 @@ app.get('/api/rag/status', asyncHandler(async (_req, res) => {
   res.json(await ragHealth());
 }));
 
+app.post('/api/rag/reindex', asyncHandler(async (_req, res) => {
+  const db = await readDb();
+  res.json(await syncRagIndex(db));
+}));
+
 app.get('/api/state', asyncHandler(async (_req, res) => {
   const db = await readDb();
   res.json(publicState(db));
@@ -939,10 +1146,13 @@ app.post('/api/files', upload.array('files'), asyncHandler(async (req, res) => {
 
   for (const file of req.files || []) {
     let text = '';
+    let ragChunks = [];
     let status = 'processed';
     let error = null;
     try {
-      text = await extractText(file.path, file.originalname, file.mimetype);
+      const extracted = await extractDocument(file.path, file.originalname, file.mimetype);
+      text = extracted.text;
+      ragChunks = extracted.chunks;
       if (!safeText(text)) {
         status = 'no_text_found';
       }
@@ -962,17 +1172,28 @@ app.post('/api/files', upload.array('files'), asyncHandler(async (req, res) => {
       status,
       error,
       text,
+      ragChunks,
       summary: summarizeFile(text),
     };
     records.push(record);
     uploaded.push(publicFile(record));
   }
 
-  const db = await updateDb((state) => {
+  let db = await updateDb((state) => {
     state.files.push(...records);
     return recomputeDeadlines(state);
   });
   const rag = await syncRagIndex(db);
+  const ragDeadlines = await extractDeadlinesWithRag(db.files || []);
+  if (ragDeadlines.length) {
+    db = await updateDb((state) => {
+      state.deadlines = mergeDeadlines([
+        ...(state.deadlines || []),
+        ...ragDeadlines,
+      ]).slice(0, 20);
+      return state;
+    });
+  }
   const generated = await generateStudyMaterials(db.files || []);
   const generatedDb = await updateDb((state) => {
     state.flashcards = generated.flashcards;
@@ -1021,7 +1242,7 @@ app.post('/api/chat', chatRateLimiter, asyncHandler(async (req, res) => {
   const message = safeText(req.body?.message);
   if (!message) return res.status(400).json({ error: 'message is required' });
 
-  const db = await readDb();
+  let db = await readDb();
   const requestedChatId = safeText(req.body?.chatId);
   let chat = requestedChatId
     ? (db.chats || []).find((item) => item.id === requestedChatId)
@@ -1038,9 +1259,19 @@ app.post('/api/chat', chatRateLimiter, asyncHandler(async (req, res) => {
       messages: [],
     };
   }
-  const matches = searchChunks(db.files || [], message);
+  const groundedMessage = resolveVisualFollowUp(message, chat.messages || []);
+  const matches = searchChunks(db.files || [], groundedMessage);
   let response;
   let usedRag = false;
+
+  const location = parseDocumentLocation(groundedMessage);
+  if (location) {
+    const repairedDb = await ensureLocationMetadata(db, location);
+    if (repairedDb !== db) {
+      db = repairedDb;
+      await syncRagIndex(db);
+    }
+  }
 
   if (isDeadlineRequest(message)) {
     const deadlines = deriveDeadlines(db.files || []);
@@ -1050,7 +1281,7 @@ app.post('/api/chat', chatRateLimiter, asyncHandler(async (req, res) => {
   } else if (/\b(where (can|should) i study|where is|which (lecture|file|slide|document))\b/i.test(message)) {
     response = buildStudyLocationAnswer(matches);
   } else {
-    response = await answerWithRag(message);
+    response = await answerWithRag(groundedMessage);
     usedRag = Boolean(response);
   }
 
@@ -1297,4 +1528,11 @@ if (require.main === module) {
   }
 }
 
-module.exports = { app, startServer, stopServer };
+module.exports = {
+  app,
+  startServer,
+  stopServer,
+  extractDocument,
+  parseDocumentLocation,
+  resolveVisualFollowUp,
+};

@@ -519,12 +519,17 @@ function emptyGeneratedView(title, message, nextView) {
 }
 
 async function handleUpload(files) {
-  if (!files.length) return;
+  const supportedExtensions = new Set(['pdf', 'pptx', 'docx', 'txt', 'md', 'csv', 'json']);
+  const selected = [...files].filter(file => {
+    const extension = file.name.toLowerCase().split('.').pop();
+    return supportedExtensions.has(extension);
+  });
+  if (!selected.length) return toast('No supported course files were found in that selection.');
   state.loading = true;
   render();
   try {
     const formData = new FormData();
-    [...files].forEach(file => formData.append('files', file));
+    selected.forEach(file => formData.append('files', file, file.name));
     const data = await api('/files', { method: 'POST', body: formData });
     applyServerState(data.state);
     setView('upload');
@@ -678,6 +683,10 @@ function bindEvents() {
         if (!state.connected) return toast('Start the backend first, then upload files.');
         document.getElementById('fileInput').click();
       }
+      if (action === 'open-folder-dialog') {
+        if (!state.connected) return toast('Start the backend first, then upload files.');
+        document.getElementById('folderInput').click();
+      }
       if (action === 'go') setView(el.dataset.view);
       if (action === 'new-chat') createChat();
       if (action === 'select-chat') selectChat(el.dataset.id);
@@ -724,6 +733,12 @@ function bindEvents() {
 
 const fileInput = document.getElementById('fileInput');
 fileInput.addEventListener('change', (event) => {
+  handleUpload(event.target.files);
+  event.target.value = '';
+});
+
+const folderInput = document.getElementById('folderInput');
+folderInput.addEventListener('change', (event) => {
   handleUpload(event.target.files);
   event.target.value = '';
 });

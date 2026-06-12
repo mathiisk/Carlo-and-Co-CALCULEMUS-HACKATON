@@ -97,7 +97,7 @@ cp .env.example .env
 uvicorn rag_service:app --reload --port 8000
 ```
 
-The Groq key in `rag_service/.env` is optional. With it, uploads generate higher-quality flashcards and quizzes through the RAG service. Without it, the Node backend generates a smaller set using only facts from the uploaded documents. Generated study material is persisted in JSON or PostgreSQL and remains available after restart.
+The Groq key in `rag_service/.env` is optional. With it, the tool-calling study agent produces polished grounded answers, can render and inspect diagrams or figures on requested PDF pages, uploads generate higher-quality flashcards and quizzes, and likely deadline passages receive a second AI cleanup pass. Visual descriptions are cached under `rag_service/data`. Without the key, exact-page text retrieval, semantic search, deterministic deadline parsing, and document-based study-material fallbacks still work. Generated data is persisted in JSON or PostgreSQL and remains available after restart.
 
 
 ## Recommended next step

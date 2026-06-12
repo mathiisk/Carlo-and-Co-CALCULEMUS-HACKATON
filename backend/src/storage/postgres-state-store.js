@@ -1,3 +1,4 @@
+const { randomUUID } = require('crypto');
 const { emptyState, normalizeState } = require('../state');
 
 const DEFAULT_USER_ID = '00000000-0000-4000-8000-000000000001';
@@ -74,6 +75,11 @@ class PostgresStateStore {
        FROM files WHERE course_id = $1 ORDER BY uploaded_at ASC`,
       [this.courseId],
     );
+    const chunksResult = await queryable.query(
+      `SELECT file_id, chunk_index, content, source_location
+       FROM file_chunks WHERE course_id = $1 ORDER BY file_id, chunk_index ASC`,
+      [this.courseId],
+    );
     const flashcardsResult = await queryable.query(
       `SELECT id, front, back, topic, source, card_type, position
        FROM flashcards WHERE course_id = $1 AND user_id = $2
@@ -135,6 +141,12 @@ class PostgresStateStore {
         error: row.error,
         text: row.extracted_text,
         summary: row.summary,
+        ragChunks: chunksResult.rows
+          .filter((chunk) => chunk.file_id === row.id)
+          .map((chunk) => ({
+            text: chunk.content,
+            ...(chunk.source_location || {}),
+          })),
       })),
       flashcards: flashcardsResult.rows.map((row) => ({
         id: row.id,
@@ -244,6 +256,7 @@ class PostgresStateStore {
   async writeWithClient(client, value) {
     const state = normalizeState(value);
     await this.replaceFiles(client, state.files);
+    await this.replaceFileChunks(client, state.files);
     await this.replaceFlashcards(client, state.flashcards);
     await this.replaceQuiz(client, state.quiz);
     await this.replaceDeadlines(client, state.deadlines);
@@ -282,6 +295,27 @@ class PostgresStateStore {
           file.text || '', file.summary || '',
         ],
       );
+    }
+  }
+
+  async replaceFileChunks(client, files) {
+    await client.query('DELETE FROM file_chunks WHERE course_id = $1', [this.courseId]);
+    for (const file of files) {
+      for (const [index, chunk] of (file.ragChunks || []).entries()) {
+        const location = {};
+        for (const key of ['page', 'slide', 'section']) {
+          if (chunk[key] !== undefined && chunk[key] !== null) location[key] = chunk[key];
+        }
+        await client.query(
+          `INSERT INTO file_chunks (
+             id, file_id, course_id, chunk_index, content, source_location
+           ) VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+          [
+            randomUUID(), file.id, this.courseId, index,
+            chunk.text || '', JSON.stringify(location),
+          ],
+        );
+      }
     }
   }
 
