@@ -1,0 +1,7 @@
+pypdf
+python-pptx
+python-docx
+sentence-transformers
+chromadb
+dotenv
+groq

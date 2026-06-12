@@ -33,8 +33,19 @@ def extract_pptx(path):
 
 def extract_docx(path):
     doc = docx.Document(path)
-    text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-    return [{"text": text, "source": os.path.basename(path)}] if text.strip() else []
+    paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
+    
+    # Group paragraphs into chunks (similar to page/slide extraction)
+    chunks = []
+    chunk_size = 5  # paragraphs per chunk
+    for i in range(0, len(paragraphs), chunk_size):
+        group = paragraphs[i:i+chunk_size]
+        text = "\n".join(group)
+        if text.strip():
+            section_num = (i // chunk_size) + 1
+            chunks.append({"text": text, "section": section_num, "source": os.path.basename(path)})
+    
+    return chunks
 
 
 def extract_html(path):

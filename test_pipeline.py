@@ -17,5 +17,18 @@ questions = [
 ]
 
 for q in questions:
-    print("\nQ:", q)
-    print("A:", answer_question(collection, q))
+    print("\n" + "="*80)
+    print("Q:", q)
+    print("="*80)
+    
+    # Answer without context
+    print("\n[WITHOUT CONTEXT]")
+    answer_without = answer_question(collection, q, use_context=False, verbose=False)
+    print(answer_without)
+    
+    # Answer with context
+    print("\n[WITH ADJACENT CONTEXT]")
+    answer_with = answer_question(collection, q, use_context=True, verbose=False)
+    print(answer_with)
+    
+    print()
